@@ -422,6 +422,41 @@ setTimeout(step, 30);
 };
 step();
 }
+/* 私人精简版：搜索前把「全部冷块」一次性并行读进来。
+   只写 chatColdHead，不动 msgs、不触发 rebase，已渲染消息的下标不变。
+   背景：开局只取最近 1-2 块（≥300 条），更早的历史躺在冷块里；原实现逐块串行水合，
+   只要有一块读失败就永久停住（chatColdHydrating=false 且下标不前进），
+   于是搜索永远只覆盖最近几百条，表现就是「早期记录搜不到」，原网页同样如此。
+   数据并没丢，只是没被读进内存。 */
+let chatColdAllBusy = false;
+function chatColdHydrateAll(cb) {
+if (chatColdDone) { if (cb) cb(true); return; }
+if (chatColdAllBusy) { if (cb) setTimeout(function () { chatColdHydrateAll(cb); }, 300); return; }
+if (!chatBlkIdx || !Array.isArray(chatBlkIdx.blocks) || !window.idbGet) { if (cb) cb(false); return; }
+const myPrefix = window.activePrefix();
+const nCold = Math.max(0, Math.min(chatHotFrom || 0, chatBlkIdx.blocks.length));
+if (!nCold) { chatColdDone = true; if (cb) cb(true); return; }
+chatColdAllBusy = true;
+const blocks = chatBlkIdx.blocks.slice(0, nCold);
+Promise.all(blocks.map(function (b) {
+return window.idbGet(myPrefix + ':' + b.k).catch(function () { return null; });
+})).then(function (parts) {
+if (window.activePrefix() !== myPrefix) return false;
+let okAll = true;
+const head = [];
+parts.forEach(function (v) {
+let a = v;
+if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { a = null; } }
+if (!Array.isArray(a)) { okAll = false; return; }
+for (let i = 0; i < a.length; i++) head.push(a[i]);
+});
+if (okAll && head.length) { chatColdHead = head; chatColdFrom = nCold; chatColdDone = true; }
+return okAll;
+}).then(function (ok) {
+chatColdAllBusy = false;
+if (cb) cb(!!ok);
+}).catch(function () { chatColdAllBusy = false; if (cb) cb(false); });
+}
 function chatRebaseCold() {
 const n = chatColdHead.length;
 if (!n || chatRebased) return;
@@ -9763,6 +9798,7 @@ return Array.isArray(all) ? all : msgs;
 }
 let chatSearchRetryT = null;
 let chatSearchRetries = 0;
+let chatSearchAllTried = false;
 function runChatSearch() {
 if (!chatSearchResults) return;
 const q = (chatSearchInput.value || '').trim();
@@ -9776,6 +9812,17 @@ chatSearchResults.innerHTML = '<div class="chat-search-empty">输入关键词，
 return;
 }
 loadMsgs();
+/* 私人精简版：先把全部冷块读进来，再搜。只做一次，失败就按已读到的部分搜。 */
+if (!chatColdDone && !chatSearchAllTried) {
+chatSearchAllTried = true;
+chatSearchResults.innerHTML = '<div class="chat-search-empty">正在读取全部历史记录（数据多时需要几秒），读完会自动再搜一次…</div>';
+try {
+chatColdHydrateAll(function () {
+setTimeout(function () { try { if (chatSearchEl && !chatSearchEl.hidden) runChatSearch(); } catch (e) {} }, 80);
+});
+return;
+} catch (e) {}
+}
 const partnerName = chatPartnerName();
 const myName = chatUserName();
 const results = [];
