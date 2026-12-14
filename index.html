@@ -10661,6 +10661,14 @@ white-space: normal; word-break: break-word; text-align: left;
 width: 100%; margin-top: 8px; padding: 8px; background: none; border: none;
 font-size: 11.5px; color: var(--muted, #8a8a8a); cursor: pointer; touch-action: manipulation;
 }
+<style id="mochi-directentry-css">
+/* 私人精简版：开屏只留 logo 与名称；声明/公告/必读卡/18 岁勾选/按钮全部隐藏。
+   正文一个字都没删，只是不显示；设置 → 关于 里仍有完整一份。 */
+#splash-bigwarn,#splash-mustread,#splash-notice,#splash-mandatory,
+#splash-age-row,#splash-enter-hint,#splash-fold-toggle,
+#splash-enter,#splash-force-enter,#splash-loading-sub,
+#splash .splash-alert,#splash .splash-sec-wrap{display:none!important}
+#splash .splash-box{padding-bottom:0!important}
 </style>
 </head>
 <body>
@@ -22950,7 +22958,6 @@ window.__mochiBootRetry = function () { try { location.reload(); } catch (e) {} 
 <script defer src="js/storage-guide.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('storage-guide.js')"></script>
 <script defer src="js/mobile-adapt.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('mobile-adapt.js')"></script>
 <script defer src="js/nosnap.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('nosnap.js')"></script>
-<script defer src="js/lsslim.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('lsslim.js')"></script>
 <!-- PERF-PLAN 阶段 1：上一行是 ext 外置脚本 defer 注入锚，构建时被整体替换为 35 个外置 js 标签；本行说明必须连同注释符号一起整体留在注释内，勿删。#797 教训：说明若写在注释结尾之外＝变正文裸文本（全页面右侧白色乱码条），其中的标签样本会被浏览器当真开标签，吞掉其后全部尾部 DOM -->
 
   <!-- PWA 安装到桌面按钮（Chrome/Edge 触发 beforeinstallprompt 时显示） -->
@@ -22969,6 +22976,81 @@ window.__mochiBootRetry = function () { try { location.reload(); } catch (e) {} 
        ② EOF 注释文本 __MOCHI_EOF__：sw.js 写缓存前用 text() 校验（残缺体不进缓存）。
        两者都必须存在；构建产物在 </html> 后还会再写一份 __MOCHI_EOF__ 兜底注释。 -->
   <span id="mochi-html-eof" hidden aria-hidden="true"></span>
+<!-- 私人精简版 v5 · 内联脚本（写进 index.html 本身，不再依赖单独的 js 文件：
+     万一某个 js 没传上去，也不会整块失效） -->
+<script>
+(function () {
+'use strict';
+/* ---------- ① 数据就绪后自动进桌面，跳过公告与勾选 ---------- */
+function go() {
+var t = 0;
+var tm = setInterval(function () {
+t++;
+var sp = document.getElementById('splash');
+if (!sp || sp.className.indexOf('hide') >= 0) { clearInterval(tm); return; }
+var f = window.__mochiSplashFinish;
+if (!f) {                       /* clock.js 还没跑起来；12 秒后仍没有就硬隐藏，避免卡死 */
+if (t > 24) {
+try { sp.classList.add('hide'); setTimeout(function () { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 400); } catch (e) {}
+clearInterval(tm);
+}
+return;
+}
+if (!window.__mochiDataReady && t < 60) return;   /* 最多等 30 秒，之后就放行 */
+clearInterval(tm);
+try { f(); } catch (e) {}
+}, 500);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
+else go();
+/* ---------- ② 把超大 localStorage 键搬进 IndexedDB ---------- */
+var MIN = 512 * 1024;
+var SKIP = /(?::chat-msgs$|chat-blk-idx|chat-blk-\d+|music-file:|__wr-j:|__diag|ls-dirty|big-idx|__auto-backup)/;
+function sz(v) { try { if (v === undefined || v === null) return 0; return typeof v === 'string' ? v.length : JSON.stringify(v).length; } catch (e) { return 0; } }
+function slim() {
+if (!window.idbGet || !window.idbSet) return false;
+var names = [];
+try { names = Object.keys(localStorage); } catch (e) { return true; }
+var cands = [], i;
+for (i = 0; i < names.length; i++) {
+var k = names[i];
+if (typeof k !== 'string' || k.indexOf('xy-home-v2:') !== 0 || SKIP.test(k)) continue;
+var v = null;
+try { v = localStorage.getItem(k); } catch (e2) { continue; }
+if (typeof v === 'string' && v.length > MIN) cands.push({ k: k, v: v });
+}
+if (!cands.length) return true;
+var idx = 0;
+(function next() {
+if (idx >= cands.length) return;
+var it = cands[idx++];
+Promise.resolve(window.idbGet(it.k)).then(function (iv) {
+if (sz(iv) >= it.v.length * 0.95) {          /* IDB 已有不更小的副本 → 直接删 LS */
+try { if (window.idbMemoSet) window.idbMemoSet(it.k, iv); } catch (e) {}
+try { if (localStorage.getItem(it.k) === it.v) localStorage.removeItem(it.k); } catch (e) {}
+try { console.log('[slim] 已删除 LS 大键 ' + it.k); } catch (e) {}
+next(); return;
+}
+return window.idbSet(it.k, it.v).then(function (ok) {
+if (ok) {
+try { if (window.idbMemoSet) window.idbMemoSet(it.k, it.v); } catch (e) {}
+try { if (localStorage.getItem(it.k) === it.v) localStorage.removeItem(it.k); } catch (e) {}
+try { console.log('[slim] 已迁入 IDB 并从 LS 移除 ' + it.k); } catch (e) {}
+} else {
+try { console.log('[slim] 写入 IDB 失败，保留 LS ' + it.k); } catch (e) {}
+}
+next();
+});
+}).catch(function () { next(); });
+})();
+return true;
+}
+window.mochiLsSlim = slim;
+var n = 0;
+var pt = setInterval(function () { n++; try { if (slim() || n > 40) clearInterval(pt); } catch (e) {} }, 3000);
+document.addEventListener('mochi-restore-done', function () { setTimeout(function () { try { slim(); } catch (e) {} }, 1200); });
+})();
+</script>
 <!-- __MOCHI_EOF__ -->
 </body>
 </html>

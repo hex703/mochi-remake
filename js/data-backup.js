@@ -1385,7 +1385,10 @@ impShow('⚠ 导入完成但未检测到关键数据', '聊天记录/头像/摸�
 } else {
 impShow('导入完成', msg, 100);
 }
-setTimeout(() => { impHide(); location.reload(); }, 3500);
+setTimeout(() => {
+try { if (window.mochiLsSlim) window.mochiLsSlim(); } catch (e) {} // v4：导入后立刻把超大 LS 键搬进 IDB，别把 10MB 额度再塞满
+impHide(); location.reload();
+}, 3500);
 });
 });
 }

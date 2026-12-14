@@ -11788,7 +11788,22 @@ try { window.idbSet(MYE_KEY(), myGroups || []); } catch (e) {}
 try { if (window.idbMemoSet) window.idbMemoSet(MYE_KEY(), myGroups || []); } catch (e2) {}
 return;
 }
-myEmojiStore().set('my-emoji-groups', myeSaveJson());
+/* v5：表情库长大了就别再往 localStorage 塞整份 —— 那 7.37MB 会把 10MB 小存储吃干，
+   到头来聊天快照、各种标记全写不进去（「存储空间满 / 吞消息」的源头）。
+   超过 512KB 一律只写 IndexedDB + 内存，并把可能残留的 LS 旧副本清掉。 */
+try {
+const bigJson = myeSaveJson();
+if (bigJson.length > 512 * 1024) {
+if (window.idbSet) { try { window.idbSet(MYE_KEY(), myGroups || []); } catch (e3) {} }
+try { if (window.idbMemoSet) window.idbMemoSet(MYE_KEY(), myGroups || []); } catch (e4) {}
+try { if (myEmojiStore().remove) myEmojiStore().remove('my-emoji-groups'); } catch (e5) {}
+try { localStorage.removeItem(MYE_KEY()); } catch (e6) {}
+return;
+}
+myEmojiStore().set('my-emoji-groups', bigJson);
+} catch (e7) {
+try { myEmojiStore().set('my-emoji-groups', myeSaveJson()); } catch (e8) {}
+}
 }
 let myeDurableTimer = null;
 let myeDurablePending = false;
