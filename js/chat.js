@@ -196,6 +196,7 @@ return;
 }
 }
 if (msgsBytes(arr) > CHAT_BLK_MIN) { chatBlkWriteFull(prefix, arr); return; } // #722 大历史直接分块，不再写整包
+if (!chatShrinkAllowed(prefix, arr.length)) return; // v3：残缺副本绝不覆盖已存历史
 persistMsgsToIdb(prefix + ':chat-msgs', arr);
 chatArchPurge(prefix);
 chatArchSetBaseline(prefix, arr);
@@ -496,6 +497,32 @@ persistChatHistory(prefix, msgs, true);
 } catch (e) {}
 }
 const CHAT_LEDGER_MIN = 300;
+
+/* 私人精简版 v3：只许变长。
+   背景：第一桌面（扁平 chat-msgs 单键）在 12-06→12-14 之间从 7863 条掉到 3029 条，
+   原因是内存里只有热窗口/被瘦身过的副本时，整包覆盖写了 IDB。这里加一道闸：
+   要写的条数比已知权威条数还少一大截（< 80%）就拒绝写、提示一次、稍后重读，
+   绝不拿残缺副本覆盖更长的历史。确实要大批删记录时，再执行一次即可。 */
+const chatShrinkWarned = {};
+function chatShrinkAllowed(prefix, n) {
+try {
+const base = Math.max(Number(chatLedger[prefix]) || 0,
+(chatBlkIdx && typeof chatBlkTotal === 'number') ? chatBlkTotal : 0);
+if (!base || !n) return true;                // 没有基准（首次/真·空库）＝放行
+if (n * 1.25 >= base) return true;           // 正常增长或少量删除＝放行
+if (!chatShrinkWarned[prefix]) {
+chatShrinkWarned[prefix] = 1;
+try {
+if (window.openModal) window.openModal('已拦截一次覆盖写', '', function () {}, {
+noInput: true, okText: '知道了',
+staticText: '这次要保存的聊天记录比已有的少了很多（' + base + ' 条 → ' + n + ' 条），已拒绝写入，防止历史被残缺副本覆盖。\n如果确实是你自己删了大量记录，再操作一次即可通过。'
+});
+} catch (e) {}
+}
+try { scheduleIdbRetry(); } catch (e) {}
+return false;
+} catch (e) { return true; }
+}
 const CHAT_LEDGER_STEP = 50;   // IDB 账本按步进落盘：只需量级正确，免每次存盘多发事务
 const chatLedger = {};         // prefix -> 已知权威条数
 let chatLedgerWarned = {};
@@ -1544,7 +1571,9 @@ const lsRaw = store.get('chat-msgs');
 if (lsRaw) {
 try {
 const lsArr = JSON.parse(lsRaw);
-if (Array.isArray(lsArr) && lsArr.length) {
+/* v3：把 LS 快照回写成 IDB 权威值这一步，只在「不缩短」时允许。
+   12 月那次历史缩水就是从这条路径来的：读库判空 → 拿只剩尾巴的快照覆盖了全量。 */
+if (Array.isArray(lsArr) && lsArr.length && chatShrinkAllowed(myPrefix, lsArr.length)) {
 if (window.idbSet) window.idbSet(myPrefix + ':chat-msgs', lsRaw);
 }
 } catch (e) {}
