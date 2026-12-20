@@ -303,7 +303,6 @@ let obj = null;
 try { obj = raw && raw.charAt(0) === '{' ? JSON.parse(raw) : null; } catch (e2) {}
 ageOk = !!(obj && obj.v === AGE_VER);
 } catch (e) {}
-ageOk = true; // 私人精简版 v7：18 岁勾选 DOM 已删，不再拦门口
 const ageRow = document.getElementById('splash-age-row');
 const ageCheck = document.getElementById('splash-age-check');
 if (ageRow && ageCheck) {
@@ -497,12 +496,6 @@ readyForced = true;
 updateEnterState();
 }
 }, 20000);
-/* 私人精简版 v4：把「进入」暴露出去，供 directentry.js 跳过公告/勾选直接进桌面。
-   只暴露入口，不改任何原有门控逻辑。 */
-try {
-window.__mochiSplashFinish = finishEnter;
-window.__mochiSplashHide = hide;
-} catch (e) {}
 })();
 function renderSplashSections(container, sections, opt) {
 if (!container || !Array.isArray(sections)) return;

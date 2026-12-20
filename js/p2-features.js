@@ -179,8 +179,34 @@ if (!g || !g.text) return;
 if (typeof c === 'string' && c.indexOf('|||') < 0 && c.indexOf('data:') !== 0 && c.indexOf('@@m:') < 0 && !/^https?:\/\//i.test(c) && !(window.mochiMediaIsToken && window.mochiMediaIsToken(c))) set[c] = 1;
 }));
 });
-} catch (e) {}
-return set;
+	(function () {
+		// 私人精简版：把系统预设字卡也纳入统计集合（原来只认自定义字卡，预设卡发的消息全被漏掉）
+		try {
+			const D = window.DEFAULT_CARD_DATA;
+			if (!D) return;
+			Object.keys(D).forEach(k => {
+				const groups = D[k];
+				if (!Array.isArray(groups)) return;
+				groups.forEach(pair => {
+					if (!Array.isArray(pair)) return;
+					const arr = pair[1];
+					if (!Array.isArray(arr)) return;
+					arr.forEach(c => {
+						if (typeof c !== 'string') return;
+						const t = c.trim();
+						if (!t) return;
+						if (t.indexOf('|||') >= 0) return;
+						if (t.indexOf('data:') === 0 || t.indexOf('@@m:') === 0) return;
+						if (/^https?:\/\//i.test(t)) return;
+						if (window.mochiMediaIsToken && window.mochiMediaIsToken(t)) return;
+						set[t] = 1;
+					});
+				});
+			});
+		} catch (e) {}
+	})();
+	} catch (e) {}
+	return set;
 }
 function ccTextRankSection(icon, title, countMap, topLabel, emptyText, max, dataKey) {
 const entries = [];
@@ -246,13 +272,14 @@ if (m.text.indexOf('@@m:') >= 0) return; // FIX 2026-09-17 #648 混排令牌的�
 if (window.mochiMediaIsToken && window.mochiMediaIsToken(m.text)) return; // FIX 2026-09-13 #394 存量乱码消息不入「常用文字字卡」榜
 const core = m.text.replace(EXPR_CORE_RE, '');
 if (!core) return;
-if (!(m.text in cardSet)) return;
-if (m.side === 'out') mineCount[m.text] = (mineCount[m.text] || 0) + 1;
-else taCount[m.text] = (taCount[m.text] || 0) + 1;
+const _ck = m.text.trim(); // 私人精简版：去首尾空白再比对，避免差一个空格就漏统计
+if (!(_ck in cardSet)) return;
+if (m.side === 'out') mineCount[_ck] = (mineCount[_ck] || 0) + 1;
+else taCount[_ck] = (taCount[_ck] || 0) + 1;
 });
 const mineN = Object.keys(mineCount).length, taN = Object.keys(taCount).length;
 ccEl.innerHTML =
-'<div style="margin-bottom:16px"><div style="font-size:13px;font-weight:700;color:#555;margin-bottom:8px">自定义字卡（公用 + 专属）使用统计</div>' +
+'<div style="margin-bottom:16px"><div style="font-size:13px;font-weight:700;color:#555;margin-bottom:8px">字卡使用统计（自定义 + 系统预设）</div>' +
 '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><div style="font-size:12px;color:var(--muted);width:28px">' + escH(myName) + '</div>' +
 '<div style="flex:1;height:8px;background:rgba(0,0,0,.06);border-radius:4px;overflow:hidden"><div style="height:100%;background:var(--ink);width:' + ((mineN + taN) ? Math.round(mineN / (mineN + taN) * 100) : 0) + '%;border-radius:4px"></div></div>' +
 '<div style="font-size:12px;color:var(--ink);width:auto;text-align:right;white-space:nowrap">' + mineN + ' 种</div></div>' +
@@ -2487,7 +2514,7 @@ if (!(window.taChimeAllow && window.taChimeAllow('water-chat', { cooldown: 50 * 
 window.taChimeUse('water-chat');
 waterTaChatSend();
 };
-setInterval(window.waterChimeTick, 8 * 60 * 1000);
+if (!window.__MOCHI_SLIM) setInterval(window.waterChimeTick, 8 * 60 * 1000); // 私人精简版：喝水模块已移除，不再定时催
 function waterMaybeRemind() {
 const h = new Date().getHours(); if (h >= 23 || h < 6) return; // v3.26.x：23:00-06:00 静默期，进页面也不催
 const s = curStore(); if (!s) return;
@@ -2948,9 +2975,9 @@ if (Math.random() * 100 >= eatRemindProb()) return;
 eatRemindFire(w[0]);
 } catch (e) {}
 }
-eatRemindMaybe(); // 启动即查一次：打开应用时恰在饭点窗口内可立即触发（守卫齐备，安全）
+if (!window.__MOCHI_SLIM) { eatRemindMaybe(); // 启动即查一次：打开应用时恰在饭点窗口内可立即触发（守卫齐备，安全）
 setTimeout(eatRemindMaybe, 60000);
-setInterval(eatRemindMaybe, 240000);
+setInterval(eatRemindMaybe, 240000); } // 私人精简版：吃什么模块已移除，不再饭点提醒
 document.getElementById('eat-remind-toggle').addEventListener('click', () => {
 if (editingNow()) return;
 const on = !eatRemindEn();

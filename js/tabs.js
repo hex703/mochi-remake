@@ -118,8 +118,9 @@ const v = visiblePage();
 if (!v) return;
 const last = stack.length ? stack[stack.length - 1] : null;
 if (last !== v.id) {
-stack.push(v.id);
-history.pushState({ page: v.id }, '');
+const idx = stack.lastIndexOf(v.id);
+if (idx >= 0) { stack.length = idx + 1; history.replaceState({ page: v.id }, ''); } // 私人精简版：回到已访问过的页＝截断栈，别重复压栈
+else { stack.push(v.id); history.pushState({ page: v.id }, ''); }
 }
 });
 PAGES.forEach(p => mo.observe(p, { attributes: true, attributeFilter: ['hidden'] }));
@@ -152,7 +153,8 @@ PAGES.forEach(p => { p.hidden = p.id !== target; });
 try {
 if (window.exitDecor) window.exitDecor();
 } catch (e) {}
-history.pushState({ page: target }, '');
+// 私人精简版：这里原来是 pushState，等于每退一步又补一条历史，栈永远退不干净（要按 4 次才回桌面）
+history.replaceState({ page: target }, '');
 });
 })();
 if (window.__mochiLoaded) window.__mochiLoaded.push("tabs.js");

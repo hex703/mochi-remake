@@ -86,7 +86,7 @@ try { updateChatLoading(); } catch (e) {}   // 切桌面聊天页已隐藏 → �
 try { chatPrefetchIfLight(function () { loadMsgs(); }); } catch (e) {}
 } catch (e) {}
 });
-const LS_SNAP_LIMIT = 2 * 1024 * 1024;
+const LS_SNAP_LIMIT = 150 * 1024; // 私人精简版：快照从 2MB 压到 150KB（IDB 仍是权威库，这只是秒开的缓存）
 let lsSnapTimer = null;
 let lsSnapPending = null; // { arr, prefix }：窗口内最新一次请求，trailing 时写
 function msgsBytes(arr) {
@@ -169,7 +169,6 @@ function persistChatHistory(prefix, arr, forceFull) {
 try {
 if (!window.idbSet) return;
 if (!Array.isArray(arr)) arr = [];
-chatNoteSeen(prefix, arr.length); // v6：账本 chat-meta 可能早已写坏（现场见过 n=6 对 13927 条），额外记「本会话见过最大条数」作兜底基准
 if (chatBlkIdx) {
 if (arr.length && chatArchBytes >= CHAT_ARCH_MIN_CKPT && chatArchReusable(prefix, arr)) {
 const base = chatArchRef.length;
@@ -197,7 +196,6 @@ return;
 }
 }
 if (msgsBytes(arr) > CHAT_BLK_MIN) { chatBlkWriteFull(prefix, arr); return; } // #722 大历史直接分块，不再写整包
-if (!chatShrinkAllowed(prefix, arr.length)) return; // v3：残缺副本绝不覆盖已存历史
 persistMsgsToIdb(prefix + ':chat-msgs', arr);
 chatArchPurge(prefix);
 chatArchSetBaseline(prefix, arr);
@@ -308,97 +306,6 @@ chatBlkWriting = false;
 if (chatBlkPending) { const a = chatBlkPending; chatBlkPending = null; chatBlkWriteFull(prefix, a); }
 });
 }
-/* ===== v8 私人精简版：把旧「整包」聊天迁成分块（一次性、可中断、校验后才删原键） =====
-   背景：诊断显示 cmvu1wwtluo:chat-msgs 单键 32MB，每次保存都要整包重写（实测 persist 22.9s），
-   写到一半页面被系统回收 → 永远迁不完、扁平键一直留着。这里改成：
-   读扁平全量 → 逐块写 chat-blk-m* → 写 chat-blk-idx → 逐块回读校验 → 才删扁平键。
-   任何一步失败/被中断：idx 未写、扁平键还在，下次启动自动重试；孤儿块用固定键名复用覆盖。 */
-let chatMigrating = false;
-function chatBlkMigrateFlat(prefix) {
-  if (chatMigrating || !prefix) return Promise.resolve(false);
-  if (chatBlkIdx || !window.idbGet || !window.idbSet || !window.idbHasKey) return Promise.resolve(false);
-  let led = 0;
-  try { led = chatLedgerBytes[prefix] || 0; } catch (e) {}
-  if (led && led < CHAT_BLK_MIN) return Promise.resolve(false); // 小历史不必迁
-  chatMigrating = true;
-  chatBlkWriting = true;
-  const done = function (r) {
-    chatMigrating = false;
-    chatBlkWriting = false;
-    const pd = chatBlkPending; chatBlkPending = null;
-    if (pd) { try { chatBlkWriteFull(prefix, pd); } catch (e) {} }
-    return r;
-  };
-  return window.idbHasKey(prefix + ':chat-blk-idx').then(function (hasIdx) {
-    if (hasIdx) return false;
-    return window.idbGet(prefix + ':chat-msgs', { minWaitMs: 20000 }).then(function (raw) {
-      if (raw === undefined || raw === null || raw === '') return false;
-      let arr = raw;
-      if (typeof raw === 'string') arr = JSON.parse(raw);
-      if (!Array.isArray(arr) || !arr.length) return false;
-      if (msgsBytes(arr) <= CHAT_BLK_MIN) return false;
-      /* 安全闸：内存里的 msgs 比库里还短，说明当前会话尚未持有全量（冷头未取回 / 只读到了热片）。
-         此时迁移会把基准设成全量，而后续尾部重写只带内存那份 → 会造成条数错乱，直接不迁。 */
-      if (Array.isArray(msgs) && msgs.length < arr.length) return false;
-      const chunks = chatBlkSplit(arr);
-      const blocks = [];
-      let p = Promise.resolve(), seq = 0;
-      chunks.forEach(function (c) {
-        const k = 'chat-blk-m' + (seq++);
-        const a = c;
-        p = p.then(function () { return persistMsgsToIdb(prefix + ':' + k, a); }).then(function () {
-          chatHotCacheSet(prefix + ':' + k, a);
-          blocks.push({ k: k, bytes: msgsBytes(a), n: a.length });
-        });
-      });
-      return p.then(function () {
-        const idx = { v: 1, blocks: blocks, total: arr.length, nextSeq: seq };
-        const idxStr = JSON.stringify(idx);
-        return window.idbSet(prefix + ':chat-blk-idx', idxStr).then(function (ok) {
-          if (ok === false) throw new Error('idx-write-fail');
-          chatHotCacheSet(prefix + ':chat-blk-idx', idxStr);
-          let vp = Promise.resolve(true);
-          blocks.forEach(function (b) {
-            vp = vp.then(function (prev) {
-              if (!prev) return false;
-              return window.idbGet(prefix + ':' + b.k).then(function (rr) { return rr !== undefined && rr !== null; }).catch(function () { return false; });
-            });
-          });
-          return vp.then(function (allOk) {
-            if (!allOk) throw new Error('verify-fail');
-            chatBlkIdx = idx;
-            chatBlkTotal = arr.length;
-            chatHotFrom = Math.max(0, blocks.length - 1);
-            chatColdHead = []; chatColdFrom = 0; chatColdDone = true; chatRebased = false;
-            chatBlkWriting = false; // 先放开闸，让紧随其后的补齐写走快路径
-            chatArchPurge(prefix);
-            chatArchSetBaseline(prefix, arr); // 基准＝扁平全量 → 之后每次只写增量尾巴
-            try { if (window.idbDelete) window.idbDelete(prefix + ':chat-msgs'); } catch (e) {}
-            try { localStorage.removeItem(prefix + ':chat-msgs'); } catch (e) {}
-            window.__mochiChatMigrated = { prefix: prefix, total: arr.length, blocks: blocks.length, at: Date.now() };
-            try { console.log('[v8] 聊天已分块迁移：' + prefix + ' ' + arr.length + ' 条 → ' + blocks.length + ' 块'); } catch (e) {}
-            try {
-              const cur = (window.activePrefix && window.activePrefix() === prefix) ? msgs : null;
-              if (Array.isArray(cur) && cur.length) persistChatHistory(prefix, cur); // 补齐内存里比库里新的尾巴
-            } catch (e) {}
-            return true;
-          });
-        });
-      });
-    });
-  }).catch(function (e) {
-    try { console.warn('[v8] 分块迁移失败（扁平键保留，下次重试）：' + (e && e.message)); } catch (e2) {}
-    return false;
-  }).then(done, function () { return done(false); });
-}
-window.__mochiChatMigrate = chatBlkMigrateFlat;
-/* 启动后空闲时触发一次（只动当前桌面；不阻塞首屏） */
-setTimeout(function () {
-  try {
-    const pf = window.activePrefix && window.activePrefix();
-    if (pf) chatBlkMigrateFlat(pf).catch(function () {});
-  } catch (e) {}
-}, 6000);
 function chatBlkRewriteTail(prefix, arr) {
 if (chatBlkWriting) { chatBlkPending = arr.slice(); return; }
 chatBlkWriting = true;
@@ -515,41 +422,6 @@ setTimeout(step, 30);
 };
 step();
 }
-/* 私人精简版：搜索前把「全部冷块」一次性并行读进来。
-   只写 chatColdHead，不动 msgs、不触发 rebase，已渲染消息的下标不变。
-   背景：开局只取最近 1-2 块（≥300 条），更早的历史躺在冷块里；原实现逐块串行水合，
-   只要有一块读失败就永久停住（chatColdHydrating=false 且下标不前进），
-   于是搜索永远只覆盖最近几百条，表现就是「早期记录搜不到」，原网页同样如此。
-   数据并没丢，只是没被读进内存。 */
-let chatColdAllBusy = false;
-function chatColdHydrateAll(cb) {
-if (chatColdDone) { if (cb) cb(true); return; }
-if (chatColdAllBusy) { if (cb) setTimeout(function () { chatColdHydrateAll(cb); }, 300); return; }
-if (!chatBlkIdx || !Array.isArray(chatBlkIdx.blocks) || !window.idbGet) { if (cb) cb(false); return; }
-const myPrefix = window.activePrefix();
-const nCold = Math.max(0, Math.min(chatHotFrom || 0, chatBlkIdx.blocks.length));
-if (!nCold) { chatColdDone = true; if (cb) cb(true); return; }
-chatColdAllBusy = true;
-const blocks = chatBlkIdx.blocks.slice(0, nCold);
-Promise.all(blocks.map(function (b) {
-return window.idbGet(myPrefix + ':' + b.k).catch(function () { return null; });
-})).then(function (parts) {
-if (window.activePrefix() !== myPrefix) return false;
-let okAll = true;
-const head = [];
-parts.forEach(function (v) {
-let a = v;
-if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { a = null; } }
-if (!Array.isArray(a)) { okAll = false; return; }
-for (let i = 0; i < a.length; i++) head.push(a[i]);
-});
-if (okAll && head.length) { chatColdHead = head; chatColdFrom = nCold; chatColdDone = true; }
-return okAll;
-}).then(function (ok) {
-chatColdAllBusy = false;
-if (cb) cb(!!ok);
-}).catch(function () { chatColdAllBusy = false; if (cb) cb(false); });
-}
 function chatRebaseCold() {
 const n = chatColdHead.length;
 if (!n || chatRebased) return;
@@ -589,40 +461,6 @@ persistChatHistory(prefix, msgs, true);
 } catch (e) {}
 }
 const CHAT_LEDGER_MIN = 300;
-
-/* 私人精简版 v3：只许变长。
-   背景：第一桌面（扁平 chat-msgs 单键）在 12-06→12-14 之间从 7863 条掉到 3029 条，
-   原因是内存里只有热窗口/被瘦身过的副本时，整包覆盖写了 IDB。这里加一道闸：
-   要写的条数比已知权威条数还少一大截（< 80%）就拒绝写、提示一次、稍后重读，
-   绝不拿残缺副本覆盖更长的历史。确实要大批删记录时，再执行一次即可。 */
-const chatShrinkWarned = {};
-/* v6：账本（chat-meta）不可全信 —— 现场见过 cmvu1wwtluo 的账本只剩 n=6，实际 13927 条。
-   所以基准取「账本 / 分块总数 / 本会话见过最大条数」三者最大值。 */
-const chatSeenMax = {};
-function chatNoteSeen(prefix, n) {
-try { if (n > (chatSeenMax[prefix] || 0)) chatSeenMax[prefix] = n; } catch (e) {}
-}
-function chatShrinkAllowed(prefix, n) {
-try {
-if (n > (chatSeenMax[prefix] || 0)) chatSeenMax[prefix] = n;
-const base = Math.max(Number(chatLedger[prefix]) || 0,
-(chatBlkIdx && typeof chatBlkTotal === 'number') ? chatBlkTotal : 0,
-Number(chatSeenMax[prefix]) || 0);
-if (!base || !n) return true;                // 没有基准（首次/真·空库）＝放行
-if (n * 1.25 >= base) return true;           // 正常增长或少量删除＝放行
-if (!chatShrinkWarned[prefix]) {
-chatShrinkWarned[prefix] = 1;
-try {
-if (window.openModal) window.openModal('已拦截一次覆盖写', '', function () {}, {
-noInput: true, okText: '知道了',
-staticText: '这次要保存的聊天记录比已有的少了很多（' + base + ' 条 → ' + n + ' 条），已拒绝写入，防止历史被残缺副本覆盖。\n如果确实是你自己删了大量记录，再操作一次即可通过。'
-});
-} catch (e) {}
-}
-try { scheduleIdbRetry(); } catch (e) {}
-return false;
-} catch (e) { return true; }
-}
 const CHAT_LEDGER_STEP = 50;   // IDB 账本按步进落盘：只需量级正确，免每次存盘多发事务
 const chatLedger = {};         // prefix -> 已知权威条数
 let chatLedgerWarned = {};
@@ -730,11 +568,6 @@ return c;
 });
 }
 function performLsSnapWrite(arr, prefix) {
-/* 私人精简版：聊天快照不再写入 localStorage。
-   LS 单站点上限 10MB，三个桌面的 chat-msgs 快照就吃掉约 5.8MB，写满后快照写不进 →
-   消息只停在内存 → 切后台被回收 → 表现为「吞消息」。IDB 里同一份数据有 20.6MB、配额 10GB，
-   所以这里直接不写，读取链路会自动回落到 IndexedDB。 */
-return;
 try {
 if (!Array.isArray(arr)) return;
 let snapArr = liteSnapArray(arr);
@@ -1671,9 +1504,7 @@ const lsRaw = store.get('chat-msgs');
 if (lsRaw) {
 try {
 const lsArr = JSON.parse(lsRaw);
-/* v3：把 LS 快照回写成 IDB 权威值这一步，只在「不缩短」时允许。
-   12 月那次历史缩水就是从这条路径来的：读库判空 → 拿只剩尾巴的快照覆盖了全量。 */
-if (Array.isArray(lsArr) && lsArr.length && chatShrinkAllowed(myPrefix, lsArr.length)) {
+if (Array.isArray(lsArr) && lsArr.length) {
 if (window.idbSet) window.idbSet(myPrefix + ':chat-msgs', lsRaw);
 }
 } catch (e) {}
@@ -5818,11 +5649,8 @@ if (!window.idbGet || !window.idbSet) return;
 const key = 'xy-home-v2:' + cid + ':chat-msgs';
 let tries = 0;
 const writeArr = function (arr) {
-/* v6：整包（这份是 30MB 级）绝不往 localStorage 写 —— 一定 QuotaExceeded，
-   而且要多序列化一遍 30MB 字符串，手机上单这一下就能冻结几百毫秒到十几秒。
-   权威值走 IndexedDB（deskWriteAck），小存储只留小键。 */
-const json = JSON.stringify(arr);
-deskWriteAck(key, json, function () { deskAppendLastToInbox(cid, arr); });
+deskWriteAck(key, JSON.stringify(arr), function () { deskAppendLastToInbox(cid, arr); });
+try { localStorage.setItem(key, JSON.stringify(arr)); } catch (e) {}
 try { chatLedgerSave('xy-home-v2:' + cid, arr.length, msgsBytes(arr)); } catch (e) {}
 };
 const mkRec = function () { return { side: 'in', special: opts.special || 'poke', text: text, ts: Date.now(), mailNotice: !!opts.mailNotice }; };
@@ -5867,11 +5695,8 @@ if (!window.idbGet || !window.idbSet) return;
 const key = 'xy-home-v2:' + cid + ':chat-msgs';
 let tries = 0;
 const writeArr = function (arr) {
-/* v6：整包（这份是 30MB 级）绝不往 localStorage 写 —— 一定 QuotaExceeded，
-   而且要多序列化一遍 30MB 字符串，手机上单这一下就能冻结几百毫秒到十几秒。
-   权威值走 IndexedDB（deskWriteAck），小存储只留小键。 */
-const json = JSON.stringify(arr);
-deskWriteAck(key, json, function () { deskAppendLastToInbox(cid, arr); });
+deskWriteAck(key, JSON.stringify(arr), function () { deskAppendLastToInbox(cid, arr); });
+try { localStorage.setItem(key, JSON.stringify(arr)); } catch (e) {}
 try { chatLedgerSave('xy-home-v2:' + cid, arr.length, msgsBytes(arr)); } catch (e) {}
 };
 const attempt = function () {
@@ -5913,8 +5738,8 @@ const key = 'xy-home-v2:' + cid + ':chat-msgs';
 const archKey = 'xy-home-v2:' + cid + ':chat-arch';
 let tries = 0;
 const writeArr = function (arr) {
-const _j = JSON.stringify(arr); // v6：整包只序列化一次，且不写 LS
-deskWriteAck(key, _j, function () { if (tries < 3) setTimeout(attempt, 1500); });
+deskWriteAck(key, JSON.stringify(arr), function () { if (tries < 3) setTimeout(attempt, 1500); });
+try { localStorage.setItem(key, JSON.stringify(arr)); } catch (e) {}
 try { if (window.idbDelete) window.idbDelete(archKey); } catch (e) {}
 try { chatLedgerSave('xy-home-v2:' + cid, arr.length, msgsBytes(arr)); } catch (e) {}
 };
@@ -9933,7 +9758,6 @@ return Array.isArray(all) ? all : msgs;
 }
 let chatSearchRetryT = null;
 let chatSearchRetries = 0;
-let chatSearchAllTried = false;
 function runChatSearch() {
 if (!chatSearchResults) return;
 const q = (chatSearchInput.value || '').trim();
@@ -9947,17 +9771,6 @@ chatSearchResults.innerHTML = '<div class="chat-search-empty">输入关键词，
 return;
 }
 loadMsgs();
-/* 私人精简版：先把全部冷块读进来，再搜。只做一次，失败就按已读到的部分搜。 */
-if (!chatColdDone && !chatSearchAllTried) {
-chatSearchAllTried = true;
-chatSearchResults.innerHTML = '<div class="chat-search-empty">正在读取全部历史记录（数据多时需要几秒），读完会自动再搜一次…</div>';
-try {
-chatColdHydrateAll(function () {
-setTimeout(function () { try { if (chatSearchEl && !chatSearchEl.hidden) runChatSearch(); } catch (e) {} }, 80);
-});
-return;
-} catch (e) {}
-}
 const partnerName = chatPartnerName();
 const myName = chatUserName();
 const results = [];
@@ -11894,22 +11707,7 @@ try { window.idbSet(MYE_KEY(), myGroups || []); } catch (e) {}
 try { if (window.idbMemoSet) window.idbMemoSet(MYE_KEY(), myGroups || []); } catch (e2) {}
 return;
 }
-/* v5：表情库长大了就别再往 localStorage 塞整份 —— 那 7.37MB 会把 10MB 小存储吃干，
-   到头来聊天快照、各种标记全写不进去（「存储空间满 / 吞消息」的源头）。
-   超过 512KB 一律只写 IndexedDB + 内存，并把可能残留的 LS 旧副本清掉。 */
-try {
-const bigJson = myeSaveJson();
-if (bigJson.length > 512 * 1024) {
-if (window.idbSet) { try { window.idbSet(MYE_KEY(), myGroups || []); } catch (e3) {} }
-try { if (window.idbMemoSet) window.idbMemoSet(MYE_KEY(), myGroups || []); } catch (e4) {}
-try { if (myEmojiStore().remove) myEmojiStore().remove('my-emoji-groups'); } catch (e5) {}
-try { localStorage.removeItem(MYE_KEY()); } catch (e6) {}
-return;
-}
-myEmojiStore().set('my-emoji-groups', bigJson);
-} catch (e7) {
-try { myEmojiStore().set('my-emoji-groups', myeSaveJson()); } catch (e8) {}
-}
+myEmojiStore().set('my-emoji-groups', myeSaveJson());
 }
 let myeDurableTimer = null;
 let myeDurablePending = false;
@@ -12038,10 +11836,7 @@ const n = cntOf(merged);
 if (!auth) { try { window.__myeMigHold = (window.__myeMigHold || 0) + 1; } catch (e) {} return; }
 if (!n) { try { gStore.set('mye-global-migrated', '1'); } catch (e) {} return; } // 每一发都确认没有＝真没有
 const json = JSON.stringify(merged);
-/* v6：7MB 级表情库只走 IndexedDB。这里曾经是把它写回 LS 的兜底路径 ——
-   上次瘦身成功一周后又回到 8MB，就是它干的；LS 一满，聊天/信箱的小写入全被拒。
-   内存与 IDB 都已就位（下面 myeMigCommit），LS 那份不必存在。 */
-if (json.length <= 512 * 1024) { try { gStore.set('my-emoji-groups', json); } catch (e9) {} }
+gStore.set('my-emoji-groups', json);
 if (n !== cntOf(myGroups)) {
 myGroups = merged;
 if (!emojiPanel.hidden) renderEmojiPanel();

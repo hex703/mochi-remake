@@ -3583,7 +3583,7 @@ if (d.status !== 'sent' && d.status !== 'done') { d.status = 'draft'; d.sentAt =
 if (typeof d.doneMsgAt !== 'number') d.doneMsgAt = 0;
 return d;
 }
-function surveySave(d) { try { store.set(SKEY, JSON.stringify(d)); } catch (e) {} }
+function surveySave(d) { try { store.set(SKEY, JSON.stringify(d)); return true; } catch (e) { return false; } }
 function surveySyncCard(d) {
 try { if (window.chatSyncSurveyCard) window.chatSyncSurveyCard(d.sentAt, d.status, d.answers.slice()); } catch (e) {}
 }
@@ -3722,13 +3722,15 @@ surveySeqAnswers([q], () => {}, 0);
 setInterval(surveyTick, 30000);
 function surveySend() {
 const d = surveyLoad();
-if (d.status === 'sent') { toast('问卷已发出，TA 正在作答'); return; }
+if (d.status === 'sent') { toast('这份问卷已发出，要再发一份请先点「撤回 / 重置」'); return; } // 私人精简版：原来只提示"已发出"，等于卡死不给第二次
 const tEl = document.getElementById('ta-survey-text');
 if (tEl) { d.text = tEl.value; d.qs = surveyParse(tEl.value); surveySave(d); }
 if (!d.qs.length) { toast('请先填写问卷题目（【问题】+ 选项行 / 「一」行）'); return; }
 if (d.settings.deadline && d.settings.deadline <= Date.now()) { toast('交卷时间已过期，请重新设置'); return; }
 d.status = 'sent'; d.sentAt = Date.now(); d.answers = []; d.doneMsgAt = 0;
-surveySave(d);
+// 私人精简版：原来写盘失败是静默吞掉的，状态没落盘就会一直"发不出去"，这里改成明确报错
+const savedOk = surveySave(d);
+if (!savedOk) { toast('本机存储已满，问卷状态没保存成功（先清点缓存再发，别急着重试）'); return; }
 try { window.chatAddSystem('你向TA发出了一份问卷（' + d.qs.length + ' 题）。', { special: 'ask-msg' }); } catch (e) {}
 try {
 window.chatAddSystem('问卷（' + d.qs.length + ' 题）', {

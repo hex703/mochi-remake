@@ -5613,7 +5613,8 @@ if (grid && grid.parentNode === p3) p3.insertBefore(node, grid);
 else p3.appendChild(node);
 }
 };
-if (lay) return;
+if (!node) return;
+try { node.style.display = ''; node.hidden = false; } catch (e0) {} // 私人精简版：清掉可能残留的隐藏样式
 if (node.closest('.page-slide') !== p3) placeUnderPeriod();
 }
 ensureMemoRowP3();
