@@ -10709,6 +10709,47 @@ return;
 } catch (e) {}
 })();
 </script>
+<script id="mochi-ls-sweep">
+/* 私人精简版 v8 · 小存储遗留清扫。
+   v6 的总闸只能拦「新写入」，7MB 表情库这类早就躺在 localStorage 里的大键它管不到。
+   这里在首屏之后（12 秒）扫一遍：xy-home-v2: 前缀、单个值 >512KB 的键，
+   先复制进 IndexedDB 并确认写成功，再删掉 localStorage 那份 —— 副本口径与 v6 总闸完全一致。 */
+(function () {
+function sweep() {
+  try {
+    if (!window.idbSet) { setTimeout(sweep, 4000); return; }
+    var keys = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (typeof k !== 'string' || k.indexOf('xy-home-v2:') !== 0) continue;
+      var v = null;
+      try { v = localStorage.getItem(k); } catch (e) { continue; }
+      if (typeof v === 'string' && v.length > 524288) keys.push([k, v]);
+    }
+    if (!keys.length) return;
+    var list = window.__lsSwept = window.__lsSwept || [];
+    keys.reduce(function (prev, pair) {
+      return prev.then(function () {
+        var k = pair[0], v = pair[1];
+        return Promise.resolve(window.idbSet(k, v)).then(function (ok) {
+          if (ok === false) return;
+          try { if (window.idbMemoSet) window.idbMemoSet(k, v); } catch (e1) {}
+          try { localStorage.removeItem(k); } catch (e2) {}
+          list.push(k + ' ' + Math.round(v.length / 1024) + 'KB');
+          try { console.log('[v8] 已把 ' + k + '（' + Math.round(v.length / 1024) + 'KB）从 localStorage 迁进 IndexedDB'); } catch (e3) {}
+        }, function () {});
+      });
+    }, Promise.resolve()).catch(function () {});
+  } catch (e) {}
+}
+function arm() {
+  var go = function () { setTimeout(sweep, 12000); };
+  if (document.readyState === 'complete') go();
+  else window.addEventListener('load', go, { once: true });
+}
+arm();
+})();
+</script>
 </head>
 <body>
   <!-- 开屏加载动画 -->

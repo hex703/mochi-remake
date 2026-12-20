@@ -308,6 +308,97 @@ chatBlkWriting = false;
 if (chatBlkPending) { const a = chatBlkPending; chatBlkPending = null; chatBlkWriteFull(prefix, a); }
 });
 }
+/* ===== v8 私人精简版：把旧「整包」聊天迁成分块（一次性、可中断、校验后才删原键） =====
+   背景：诊断显示 cmvu1wwtluo:chat-msgs 单键 32MB，每次保存都要整包重写（实测 persist 22.9s），
+   写到一半页面被系统回收 → 永远迁不完、扁平键一直留着。这里改成：
+   读扁平全量 → 逐块写 chat-blk-m* → 写 chat-blk-idx → 逐块回读校验 → 才删扁平键。
+   任何一步失败/被中断：idx 未写、扁平键还在，下次启动自动重试；孤儿块用固定键名复用覆盖。 */
+let chatMigrating = false;
+function chatBlkMigrateFlat(prefix) {
+  if (chatMigrating || !prefix) return Promise.resolve(false);
+  if (chatBlkIdx || !window.idbGet || !window.idbSet || !window.idbHasKey) return Promise.resolve(false);
+  let led = 0;
+  try { led = chatLedgerBytes[prefix] || 0; } catch (e) {}
+  if (led && led < CHAT_BLK_MIN) return Promise.resolve(false); // 小历史不必迁
+  chatMigrating = true;
+  chatBlkWriting = true;
+  const done = function (r) {
+    chatMigrating = false;
+    chatBlkWriting = false;
+    const pd = chatBlkPending; chatBlkPending = null;
+    if (pd) { try { chatBlkWriteFull(prefix, pd); } catch (e) {} }
+    return r;
+  };
+  return window.idbHasKey(prefix + ':chat-blk-idx').then(function (hasIdx) {
+    if (hasIdx) return false;
+    return window.idbGet(prefix + ':chat-msgs', { minWaitMs: 20000 }).then(function (raw) {
+      if (raw === undefined || raw === null || raw === '') return false;
+      let arr = raw;
+      if (typeof raw === 'string') arr = JSON.parse(raw);
+      if (!Array.isArray(arr) || !arr.length) return false;
+      if (msgsBytes(arr) <= CHAT_BLK_MIN) return false;
+      /* 安全闸：内存里的 msgs 比库里还短，说明当前会话尚未持有全量（冷头未取回 / 只读到了热片）。
+         此时迁移会把基准设成全量，而后续尾部重写只带内存那份 → 会造成条数错乱，直接不迁。 */
+      if (Array.isArray(msgs) && msgs.length < arr.length) return false;
+      const chunks = chatBlkSplit(arr);
+      const blocks = [];
+      let p = Promise.resolve(), seq = 0;
+      chunks.forEach(function (c) {
+        const k = 'chat-blk-m' + (seq++);
+        const a = c;
+        p = p.then(function () { return persistMsgsToIdb(prefix + ':' + k, a); }).then(function () {
+          chatHotCacheSet(prefix + ':' + k, a);
+          blocks.push({ k: k, bytes: msgsBytes(a), n: a.length });
+        });
+      });
+      return p.then(function () {
+        const idx = { v: 1, blocks: blocks, total: arr.length, nextSeq: seq };
+        const idxStr = JSON.stringify(idx);
+        return window.idbSet(prefix + ':chat-blk-idx', idxStr).then(function (ok) {
+          if (ok === false) throw new Error('idx-write-fail');
+          chatHotCacheSet(prefix + ':chat-blk-idx', idxStr);
+          let vp = Promise.resolve(true);
+          blocks.forEach(function (b) {
+            vp = vp.then(function (prev) {
+              if (!prev) return false;
+              return window.idbGet(prefix + ':' + b.k).then(function (rr) { return rr !== undefined && rr !== null; }).catch(function () { return false; });
+            });
+          });
+          return vp.then(function (allOk) {
+            if (!allOk) throw new Error('verify-fail');
+            chatBlkIdx = idx;
+            chatBlkTotal = arr.length;
+            chatHotFrom = Math.max(0, blocks.length - 1);
+            chatColdHead = []; chatColdFrom = 0; chatColdDone = true; chatRebased = false;
+            chatBlkWriting = false; // 先放开闸，让紧随其后的补齐写走快路径
+            chatArchPurge(prefix);
+            chatArchSetBaseline(prefix, arr); // 基准＝扁平全量 → 之后每次只写增量尾巴
+            try { if (window.idbDelete) window.idbDelete(prefix + ':chat-msgs'); } catch (e) {}
+            try { localStorage.removeItem(prefix + ':chat-msgs'); } catch (e) {}
+            window.__mochiChatMigrated = { prefix: prefix, total: arr.length, blocks: blocks.length, at: Date.now() };
+            try { console.log('[v8] 聊天已分块迁移：' + prefix + ' ' + arr.length + ' 条 → ' + blocks.length + ' 块'); } catch (e) {}
+            try {
+              const cur = (window.activePrefix && window.activePrefix() === prefix) ? msgs : null;
+              if (Array.isArray(cur) && cur.length) persistChatHistory(prefix, cur); // 补齐内存里比库里新的尾巴
+            } catch (e) {}
+            return true;
+          });
+        });
+      });
+    });
+  }).catch(function (e) {
+    try { console.warn('[v8] 分块迁移失败（扁平键保留，下次重试）：' + (e && e.message)); } catch (e2) {}
+    return false;
+  }).then(done, function () { return done(false); });
+}
+window.__mochiChatMigrate = chatBlkMigrateFlat;
+/* 启动后空闲时触发一次（只动当前桌面；不阻塞首屏） */
+setTimeout(function () {
+  try {
+    const pf = window.activePrefix && window.activePrefix();
+    if (pf) chatBlkMigrateFlat(pf).catch(function () {});
+  } catch (e) {}
+}, 6000);
 function chatBlkRewriteTail(prefix, arr) {
 if (chatBlkWriting) { chatBlkPending = arr.slice(); return; }
 chatBlkWriting = true;
