@@ -11885,56 +11885,87 @@ if (Array.isArray(v)) return v;
 } catch (e) {}
 return [];
 }
-/* v11：表情库令牌化。
-   实测「我的表情包」32 张（26 张 GIF 共 6.8MB）用原图 dataURL 存在小存储里，
-   而它们本来就躺在媒体池（sha256 全命中、新增 0 字节）。换成 @@m: 令牌后这个键
-   从 7.12MB 降到 1KB 级别，10MB 配额压力彻底消失。
-   机制照抄字卡库 ccTokenizeGiantMedia：逐张 await + 每张让出主线程 + 原文未变才覆盖；
-   任何一张失败都不整体回滚（已换成的令牌是安全的，未换成的仍是原图、照常显示）。
-   面板取图走 emojiPaintSrc → mochiMediaPaint，本身支持令牌（#1314），故显示/发送不变。 */
-function myeTokenizeMigrate() {
-if (window.__myeTokMig) return;
-window.__myeTokMig = 1;
-if (!window.mochiMediaTokenize || !window.mochiMediaIsToken) return;
-/* 阈值取 1KB（令牌化器自身的最小值）而不是字卡库那套 64KB：
-   实测 32 张里只有 15 张 ≥64KB，剩下的 17 张小图仍有 611KB，
-   换一半会让整个键卡在 512KB 那条线上（>512KB 就只写 IDB、还会被超大键跳过加载）。全换掉最干净。 */
-const THR = 1024;
+/* v12：表情库令牌化（可重试 · 可续跑 · 每步留痕）。
+   实测「我的表情包」32 张（26 张 GIF 共 6.8MB）以原图 dataURL 存在小存储里，
+   而它们本来就已在媒体池（sha256 全命中、新增 0 字节）。换成 @@m: 令牌后这个键
+   从 7.12MB 降到 1KB 级别，10MB 配额压力消失。
+   机制沿用字卡库 ccTokenizeGiantMedia（逐张 await + 让出主线程 + 原文未变才覆盖），
+   并补上 v11 缺的三件事：能力没就绪要重试、进度要落盘、每个出口要留痕。 */
+function myeTokMark(stage, extra) {
+try {
+const o = { t: Date.now(), stage: stage, api: !!window.mochiMediaTokenize, paint: !!window.mochiMediaPaint,
+groups: (myGroups || []).length, kb: 0 };
+if (extra) Object.keys(extra).forEach(k => { o[k] = extra[k]; });
+localStorage.setItem('xy-home-v2:__v11-emoji', JSON.stringify(o));
+} catch (e) {}
+}
+function myeTokJobs() {
 const jobs = [];
 try {
 (myGroups || []).forEach(g => {
 if (!Array.isArray(g) || !Array.isArray(g[1])) return;
 g[1].forEach((s, i) => {
-if (typeof s === 'string' && s.indexOf('data:image/') === 0 && s.length >= THR) jobs.push({ g: g, i: i, src: s });
+if (typeof s === 'string' && s.indexOf('data:image/') === 0 && s.length >= 1024) jobs.push({ g: g, i: i, src: s });
 });
 });
-} catch (e) { return; }
-if (!jobs.length) return;
-setTimeout(function () {
+} catch (e) {}
+return jobs;
+}
+function myeTokFlush(total, done, stage) {
+let json = '[]';
+try { json = myeSaveJson(); } catch (e) {}
+if (stage !== 'done' && json.length > 600 * 1024) return; // 中途只在结果够小了才落盘，别把 5MB 再写一遍
+try { myEmojiStore().set('my-emoji-groups', json); } catch (e2) {}
+try { if (emojiPanel && !emojiPanel.hidden) renderEmojiPanel(); } catch (e3) {}
+myeTokMark(stage, { jobs: total, tok: done, kb: Math.round(json.length / 1024) });
+}
+function myeTokenizeMigrate(tryN) {
+tryN = tryN | 0;
+if (window.__myeTokBusy) return;
+if (!window.mochiMediaTokenize || !window.mochiMediaIsToken) {
+if (tryN === 0) myeTokMark('no-api');
+if (tryN < 4) setTimeout(function () { myeTokenizeMigrate(tryN + 1); }, 6000);  // 媒体池可能还没接上，6 秒后再看
+return;
+}
+const jobs = (function () {
+if (!(myGroups || []).length) {   // 内存里空（首屏键没读回来/被别的补丁清过）→ 直接从存储再捞一次
+try {
+const raw = myEmojiStore().get('my-emoji-groups');
+const v = typeof raw === 'string' ? JSON.parse(raw || 'null') : raw;
+if (Array.isArray(v) && v.length) myGroups = v;
+} catch (e0) {}
+}
+return myeTokJobs();
+})();
+if (!jobs.length) { if (tryN === 0) myeTokMark('nothing-to-do'); return; }
+window.__myeTokBusy = 1;
 (async function () {
 let done = 0;
 for (let k = 0; k < jobs.length; k++) {
 const j = jobs[k];
 let tok = null;
 try { tok = await window.mochiMediaTokenize(j.src, { noCache: true }); } catch (e1) { tok = null; }
-await new Promise(r => setTimeout(r, 0)); // 每张让出主线程，页面不卡
+await new Promise(function (r) { setTimeout(r, 0); });   // 每张让出主线程，页面不卡
 if (!tok || !window.mochiMediaIsToken(tok)) continue;
-if (j.g[1][j.i] !== j.src) continue;       // 身份守卫：这张被删/被换过就不覆盖
+if (j.g[1][j.i] !== j.src) continue;                      // 身份守卫：这张被删/被换过就不覆盖
 j.g[1][j.i] = tok;
 done++;
+if (done % 8 === 0) myeTokFlush(jobs.length, done, 'progress');
 }
-if (!done) return;
-let json = '[]';
-try { json = myeSaveJson(); } catch (e2) {}
-try { myEmojiStore().set('my-emoji-groups', json); } catch (e3) {}   // 同键覆盖：LS 里的 7MB 原值被 1KB 新值替换，IDB 同步
-try { if (emojiPanel && !emojiPanel.hidden) renderEmojiPanel(); } catch (e6) {}
-try {
-localStorage.setItem('xy-home-v2:__v11-emoji', JSON.stringify({ t: Date.now(), tok: done, total: jobs.length, kb: Math.round(json.length / 1024) }));
-console.log('[v11] 表情库已令牌化 ' + done + '/' + jobs.length + ' 张，键体积 ≈ ' + Math.round(json.length / 1024) + 'KB');
-} catch (e7) {}
+window.__myeTokBusy = 0;
+if (!done) { myeTokMark('all-failed', { jobs: jobs.length }); return; }
+myeTokFlush(jobs.length, done, 'done');
+try { console.log('[v12] 表情库已令牌化 ' + done + '/' + jobs.length + ' 张'); } catch (e5) {}
 })();
-}, 4000);
 }
+try {
+window.__myeTokenizeNow = function () {   // 手动兜底：控制台一行 __myeTokenizeNow()
+try { myGroups = myEmojiLoad(); } catch (e) {}
+window.__myeTokBusy = 0;
+myeTokenizeMigrate(0);
+};
+} catch (e) {}
+
 function myeApplyIdb(v) {
 try {
 const data = typeof v === 'string' ? JSON.parse(v) : v;
