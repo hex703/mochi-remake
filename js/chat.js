@@ -11676,6 +11676,7 @@ try { if (window.xyStore) return window.xyStore(MYE_G_PREFIX).get('hide-ta-stick
 try { return store.get('hide-ta-sticker') === '1'; } catch (e) { return false; }
 }
 myGroups = myEmojiLoad();
+try { myeTokenizeMigrate(); } catch (eTok0) {}
 let emojiCat = 'sticker';           // 面板第一级分类
 let myTextGroups = { kaomoji: [], emoji: [] }; // 我的文字库（全局键 my-text-groups，与 my-emoji-groups 同为跨桌面共用）
 let myTextBatch = false;            // 文字库批量管理模式
@@ -11883,6 +11884,56 @@ const v = typeof raw === 'string' ? JSON.parse(raw || 'null') : raw;
 if (Array.isArray(v)) return v;
 } catch (e) {}
 return [];
+}
+/* v11：表情库令牌化。
+   实测「我的表情包」32 张（26 张 GIF 共 6.8MB）用原图 dataURL 存在小存储里，
+   而它们本来就躺在媒体池（sha256 全命中、新增 0 字节）。换成 @@m: 令牌后这个键
+   从 7.12MB 降到 1KB 级别，10MB 配额压力彻底消失。
+   机制照抄字卡库 ccTokenizeGiantMedia：逐张 await + 每张让出主线程 + 原文未变才覆盖；
+   任何一张失败都不整体回滚（已换成的令牌是安全的，未换成的仍是原图、照常显示）。
+   面板取图走 emojiPaintSrc → mochiMediaPaint，本身支持令牌（#1314），故显示/发送不变。 */
+function myeTokenizeMigrate() {
+if (window.__myeTokMig) return;
+window.__myeTokMig = 1;
+if (!window.mochiMediaTokenize || !window.mochiMediaIsToken) return;
+/* 阈值取 1KB（令牌化器自身的最小值）而不是字卡库那套 64KB：
+   实测 32 张里只有 15 张 ≥64KB，剩下的 17 张小图仍有 611KB，
+   换一半会让整个键卡在 512KB 那条线上（>512KB 就只写 IDB、还会被超大键跳过加载）。全换掉最干净。 */
+const THR = 1024;
+const jobs = [];
+try {
+(myGroups || []).forEach(g => {
+if (!Array.isArray(g) || !Array.isArray(g[1])) return;
+g[1].forEach((s, i) => {
+if (typeof s === 'string' && s.indexOf('data:image/') === 0 && s.length >= THR) jobs.push({ g: g, i: i, src: s });
+});
+});
+} catch (e) { return; }
+if (!jobs.length) return;
+setTimeout(function () {
+(async function () {
+let done = 0;
+for (let k = 0; k < jobs.length; k++) {
+const j = jobs[k];
+let tok = null;
+try { tok = await window.mochiMediaTokenize(j.src, { noCache: true }); } catch (e1) { tok = null; }
+await new Promise(r => setTimeout(r, 0)); // 每张让出主线程，页面不卡
+if (!tok || !window.mochiMediaIsToken(tok)) continue;
+if (j.g[1][j.i] !== j.src) continue;       // 身份守卫：这张被删/被换过就不覆盖
+j.g[1][j.i] = tok;
+done++;
+}
+if (!done) return;
+let json = '[]';
+try { json = myeSaveJson(); } catch (e2) {}
+try { myEmojiStore().set('my-emoji-groups', json); } catch (e3) {}   // 同键覆盖：LS 里的 7MB 原值被 1KB 新值替换，IDB 同步
+try { if (emojiPanel && !emojiPanel.hidden) renderEmojiPanel(); } catch (e6) {}
+try {
+localStorage.setItem('xy-home-v2:__v11-emoji', JSON.stringify({ t: Date.now(), tok: done, total: jobs.length, kb: Math.round(json.length / 1024) }));
+console.log('[v11] 表情库已令牌化 ' + done + '/' + jobs.length + ' 张，键体积 ≈ ' + Math.round(json.length / 1024) + 'KB');
+} catch (e7) {}
+})();
+}, 4000);
 }
 function myeApplyIdb(v) {
 try {

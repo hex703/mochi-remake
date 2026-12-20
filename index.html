@@ -10722,7 +10722,8 @@ function sweep() {
     for (var i = 0; i < localStorage.length; i++) {
       var k = localStorage.key(i);
       if (typeof k !== 'string' || k.indexOf('xy-home-v2:') !== 0) continue;
-      if (k.indexOf('my-emoji-groups') >= 0) continue; // v10：表情库 26 张 GIF 超 6.8MB，搬进 IDB 会被「超大键跳过加载」挡掉，原地保留最稳
+      if (k.indexOf('my-emoji-groups') >= 0) continue;
+      if (k.slice(-15) === ':__quota_probe__') { try { localStorage.removeItem(k); } catch (eq) {} continue; } // v11：data-backup 探配额留下的 1MB 填充键，删掉 // v10：表情库 26 张 GIF 超 6.8MB，搬进 IDB 会被「超大键跳过加载」挡掉，原地保留最稳
       var v = null;
       try { v = localStorage.getItem(k); } catch (e) { continue; }
       if (typeof v === 'string' && v.length > 524288) keys.push([k, v]);
@@ -10842,7 +10843,7 @@ arm();
            （名称+版号 / 部署时间+实时秒 / 版本检测行）收成一行；检测行随 ver-check.js 退役删除。
            data-build-ts / data-version 两属性保留：device.js 诊断、bg-keep 自检、pwa.js 旧包检测
            仍只读属性（诊断版本号走 data-version 兜底，device.js 两处缓存原生支持）。 -->
-      <div class="splash-ver" id="splash-ver" data-build-ts="1797778390820" data-version="v10">
+      <div class="splash-ver" id="splash-ver" data-build-ts="1797860000000" data-version="v11">
         <span class="sv-app">Mochi 字卡传讯 已完结停更</span>
       </div>
       <!-- v3.5.120：数据（IndexedDB 回填）加载完成前不显示「点击进入」按钮，
