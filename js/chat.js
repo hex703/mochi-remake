@@ -315,6 +315,115 @@ if (chatBlkPending) { const a = chatBlkPending; chatBlkPending = null; chatBlkWr
    任何一步失败/被中断：idx 未写、扁平键还在，下次启动自动重试；孤儿块用固定键名复用覆盖。 */
 let chatMigrating = false;
 function chatBlkMigrateMark(o) { try { localStorage.setItem('xy-home-v2:__v8-migrate', JSON.stringify(o)); } catch (e) {} }
+/* ===== v13：块 + 扁平并存时的取证式收拢（唯一会动扁平键的地方） ===== */
+function chatBlkArrOf(v) {
+  let a = v;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { return null; } }
+  return Array.isArray(a) ? a : null;
+}
+function chatBlkLastTsOf(a) {
+  if (!Array.isArray(a) || !a.length) return 0;
+  const m = a[a.length - 1];
+  return (m && typeof m.ts === 'number' && m.ts > 0) ? m.ts : 0;
+}
+function chatBlkMsgKey(m) {
+  return ((m && m.ts) || 0) + '|' + ((m && m.side) || '') + '|' + String((m && m.text) || '').slice(0, 32);
+}
+function chatBlkReconcileFlat(prefix) {
+  if (chatMigrating) return Promise.resolve(false);
+  return Promise.all([window.idbGet(prefix + ':chat-blk-idx'), window.idbGet(prefix + ':chat-msgs')]).then(function (r) {
+    let idx = null;
+    try { idx = JSON.parse(typeof r[0] === 'string' ? r[0] : JSON.stringify(r[0])); } catch (e) {}
+    if (!idx || !Array.isArray(idx.blocks) || !idx.blocks.length) { chatBlkMigrateMark({ ok: false, reason: 'idx-unreadable', ts: Date.now() }); return false; }
+    const flat = chatBlkArrOf(r[1]);
+    if (!flat || !flat.length) { chatBlkMigrateMark({ ok: false, reason: 'idx-exists', total: idx.total || 0, ts: Date.now() }); return false; }
+    const total = idx.total || 0;
+    return chatBlkReadAll(prefix, idx).then(function (blkArr) {
+      if (!blkArr) { chatBlkMigrateMark({ ok: false, reason: 'blocks-unreadable', total: total, ts: Date.now() }); return false; }
+      const have = {};
+      for (let i = 0; i < blkArr.length; i++) have[chatBlkMsgKey(blkArr[i])] = 1;
+      /* 逐条实探：扁平有多少条是块里没有的。（条数/时间只能猜，这里直接数。） */
+      const missing = [];
+      for (let i = 0; i < flat.length; i++) { const m = flat[i]; if (m && !have[chatBlkMsgKey(m)]) missing.push(m); }
+      const blkLastTs = chatBlkLastTsOf(blkArr);
+      const flatLastTs = chatBlkLastTsOf(flat);
+      /* ① 一条不缺 → 扁平就是纯重复副本，删掉省空间（唯一允许删扁平的情形） */
+      if (!missing.length) {
+        try { if (window.idbDelete) window.idbDelete(prefix + ':chat-msgs'); } catch (e) {}
+        try { localStorage.removeItem(prefix + ':chat-msgs'); } catch (e) {}
+        chatBlkMigrateMark({ ok: false, reason: 'idx-exists+flat-dup-cleaned', flat: flat.length, total: total, ts: Date.now() });
+        return false;
+      }
+      /* ② 缺的全是块尾之后的 → 那是块没追上，把这段尾巴追加成新块（只写不删，扁平留作后备） */
+      let allNewer = true;
+      for (let i = 0; i < missing.length; i++) { if ((missing[i].ts || 0) <= blkLastTs) { allNewer = false; break; } }
+      if (allNewer) {
+        chatBlkMigrateMark({ ok: false, reason: 'flat-newer-merge-start', flat: flat.length, missing: missing.length, total: total, flatLast: flatLastTs, blkLast: blkLastTs, ts: Date.now() });
+        return chatBlkMergeFlatTail(prefix, idx, flat, blkLastTs);
+      }
+      /* ③ 中间有洞 / 说不清 → 两份都留着，只留痕，绝不做减法 */
+      chatBlkMigrateMark({ ok: false, reason: 'divergent-keep-both', flat: flat.length, missing: missing.length, total: total, flatLast: flatLastTs, blkLast: blkLastTs, ts: Date.now() });
+      return false;
+    });
+  }).catch(function () { chatBlkMigrateMark({ ok: false, reason: 'reconcile-error', ts: Date.now() }); return false; });
+}
+function chatBlkReadAll(prefix, idx) {
+  const blocks = idx.blocks || [];
+  let out = [];
+  let p = Promise.resolve(true);
+  blocks.forEach(function (b) {
+    p = p.then(function (ok) {
+      if (!ok) return false;
+      return window.idbGet(prefix + ':' + b.k).then(function (v) {
+        const a = chatBlkArrOf(v);
+        if (a === null) return false;
+        out = out.concat(a);
+        return true;
+      });
+    });
+  });
+  return p.then(function (ok) { return ok ? out : null; }, function () { return null; });
+}
+function chatBlkMergeFlatTail(prefix, idx, flat, blkLastTs) {
+  if (chatMigrating || chatBlkWriting) return Promise.resolve(false);
+  const seen = {};
+  const extra = [];
+  for (let i = 0; i < flat.length; i++) {
+    const m = flat[i];
+    if (!m) continue;
+    if ((m.ts || 0) <= blkLastTs) { seen[chatBlkMsgKey(m)] = 1; continue; }
+  }
+  for (let i = 0; i < flat.length; i++) {
+    const m = flat[i];
+    if (!m || (m.ts || 0) <= blkLastTs) continue;
+    const k = chatBlkMsgKey(m);
+    if (seen[k]) continue;
+    seen[k] = 1;
+    extra.push(m);
+  }
+  if (!extra.length) { chatBlkMigrateMark({ ok: false, reason: 'flat-newer-no-tail', total: idx.total || 0, ts: Date.now() }); return Promise.resolve(false); }
+  chatMigrating = true; chatBlkWriting = true;
+  const k = 'chat-blk-m' + (idx.nextSeq || 0);
+  return persistMsgsToIdb(prefix + ':' + k, extra).then(function () {
+    chatHotCacheSet(prefix + ':' + k, extra);
+    const blocks = (idx.blocks || []).slice();
+    blocks.push({ k: k, bytes: msgsBytes(extra), n: extra.length });
+    const nIdx = { v: 1, blocks: blocks, total: (idx.total || 0) + extra.length, nextSeq: (idx.nextSeq || 0) + 1 };
+    const s = JSON.stringify(nIdx);
+    return window.idbSet(prefix + ':chat-blk-idx', s).then(function (ok) {
+      if (ok === false) throw new Error('idx-write-fail');
+      chatHotCacheSet(prefix + ':chat-blk-idx', s);
+      return window.idbGet(prefix + ':' + k).then(function (rb) {
+        if (chatBlkArrOf(rb) === null) throw new Error('verify-fail');
+        chatBlkMigrateMark({ ok: true, reason: 'flat-tail-merged', added: extra.length, total: nIdx.total, ts: Date.now() });
+        return true;
+      });
+    });
+  }).catch(function (e) {
+    chatBlkMigrateMark({ ok: false, reason: 'merge-fail:' + (e && e.message), total: idx.total || 0, ts: Date.now() });
+    return false;
+  }).then(function (r) { chatMigrating = false; chatBlkWriting = false; return r; });
+}
 function chatBlkMigrateFlat(prefix) {
   if (chatMigrating || !prefix) return Promise.resolve(false);
   if (chatBlkIdx || !window.idbGet || !window.idbSet || !window.idbHasKey) return Promise.resolve(false);
@@ -332,16 +441,12 @@ function chatBlkMigrateFlat(prefix) {
   };
   return window.idbHasKey(prefix + ':chat-blk-idx').then(function (hasIdx) {
     if (hasIdx) {
-      // v10：分块索引已存在时，残留的扁平整包键就是白占空间（default 桌面实测 1.93MB 双份）
-      return window.idbHasKey(prefix + ':chat-msgs').then(function (hasFlat) {
-        if (hasFlat) {
-          try { if (window.idbDelete) window.idbDelete(prefix + ':chat-msgs'); } catch (e) {}
-          try { localStorage.removeItem(prefix + ':chat-msgs'); } catch (e) {}
-          try { console.log('[v10] 清掉与分块重复的扁平键 ' + prefix + ':chat-msgs'); } catch (e2) {}
-        }
-        chatBlkMigrateMark({ ok: false, reason: 'idx-exists' + (hasFlat ? '+flat-cleaned' : ''), ts: Date.now() });
-        return false;
-      }).catch(function () { chatBlkMigrateMark({ ok: false, reason: 'idx-exists', ts: Date.now() }); return false; });
+      /* v10 原先在这里「见扁平就删」，是照 v8 迁移的产物假定的：迁移写完块一定把扁平删干净。
+         但线上存在另一种真实形态——块停在旧时间点、扁平一直往后写（default 桌面：块 1788 条止于 10-30，
+         扁平 2359 条到 12-21）。那种情况下删扁平＝直接少 571 条历史。
+         v13 改成「先取证再动手」：只有块确实覆盖了扁平（条数不少于它、末条时间不早于它）才删；
+         扁平更新就反过来把尾部并进块（只增不减）；分不清就两份都留着。 */
+      return chatBlkReconcileFlat(prefix);
     }
     return window.idbGet(prefix + ':chat-msgs', { minWaitMs: 20000 }).then(function (raw) {
       if (raw === undefined || raw === null || raw === '') return false;
@@ -2314,7 +2419,16 @@ return false;
 function rateBlocksIn(rec) {
 if ((rec.side || '') !== 'in' || rlExempt(rec)) return false;
 if (!rateLimitFull()) return false;
-if (!rlReserveAvailable()) return true;
+if (!rlReserveAvailable()) {
+/* v13：被限流吞掉的消息必须留痕（诊断页「消息被吞体检」只认 __mochiDupAdd，这里补一条同类账），
+   否则用户只会看到「我点了同意但聊天里没有」，无从判断是限流还是丢数据。 */
+try {
+const a = window.__mochiRlCut = window.__mochiRlCut || [];
+a.push(Date.now() + ':' + String(rec.special || 'text') + ':' + String(rec.text != null ? rec.text : '').slice(0, 20));
+if (a.length > 40) a.shift();
+} catch (eRc) {}
+return true;
+}
 rec.rlReserveUsed = 1;
 return false;
 }
@@ -5601,7 +5715,10 @@ if (S.legacy && oldName !== S.legacy && hist.indexOf(S.legacy) < 0) window.chatS
 window.chatAddSystem = function (text, opts) {
 opts = opts || {};
 opts.nightAllow = opts.nightAllow === true;
-opts.rateAllow = opts.rateAllow === true; // #1341：限流的豁免位同要经本白名单透传
+opts.rateAllow = opts.rateAllow !== false; // #1341：限流的豁免位同要经本白名单透传
+/* v13：系统提示（接受邀请 / 切换歌曲 / 交卷回执 / 贴贴回应）是「用户自己点出来的必然结果」，
+   不该算进「TA 主动说话」的 5 分钟额度。2026-12-21 22:10:33 就是被这条规则吞掉两条：
+   贴贴邀请卡放行后额度刚好打满，紧接着的「你接受了…」与 TA 的贴贴回应全被静默拦掉。 */
 return addIn(text, { special: opts.special || 'poke', silent: opts.silent, nightAllow: opts.nightAllow, rateAllow: opts.rateAllow, img: opts.img, mailNotice: opts.mailNotice, nickKeep: opts.nickKeep, game: opts.game, askQuestion: opts.askQuestion, askStatus: opts.askStatus, askOptions: opts.askOptions, askType: opts.askType, askTs: opts.askTs, choiceQuestion: opts.choiceQuestion, choiceOptions: opts.choiceOptions, choicePref: opts.choicePref, choiceCat: opts.choiceCat, choiceStatus: opts.choiceStatus, choiceAnswer: opts.choiceAnswer, choiceReply: opts.choiceReply, choiceMatch: opts.choiceMatch, curiousQuestion: opts.curiousQuestion, curiousQuick: opts.curiousQuick, curiousReplies: opts.curiousReplies, curiousFollowup: opts.curiousFollowup, curiousQid: opts.curiousQid, curiousCat: opts.curiousCat, curiousStatus: opts.curiousStatus, curiousAnswer: opts.curiousAnswer, curiousReply: opts.curiousReply, roastText: opts.roastText, roastCat: opts.roastCat, roastStatus: opts.roastStatus, roastAnswer: opts.roastAnswer, roastReply: opts.roastReply, rpAmount: opts.rpAmount, rpWish: opts.rpWish, rpStatus: opts.rpStatus, rpTs: opts.rpTs, rpCover: opts.rpCover, askFen: opts.askFen, askTs: opts.askTs, deskCk: opts.deskCk, deskCkDir: opts.deskCkDir, surveyTs: opts.surveyTs, surveyQs: opts.surveyQs, surveyStatus: opts.surveyStatus, surveyAnswers: opts.surveyAnswers });
 };
 window.chatAddIn = function (text, opts) {
@@ -7084,7 +7201,7 @@ try { if (window.mochiOnDataReady) window.mochiOnDataReady(function () { _cpPump
 function openInvitePanelFor(kind, name) {
 if (kind === 'cuddle') {
 try { if (navigator.vibrate) navigator.vibrate([30, 60, 90]); } catch (e) {}
-try { const _cr = presetReplyPick('贴贴·回应', CUDDLE_REPLIES); if (_cr) addInTyped(name + ' ' + _cr); } catch (e) {}
+try { const _cr = presetReplyPick('贴贴·回应', CUDDLE_REPLIES); if (_cr) addInTyped(name + ' ' + _cr, { rateAllow: true }); } catch (e) {}
 return;
 }
 if (kind === 'rps') { if (window.openRpsPanel) window.openRpsPanel(); return; }
@@ -11928,16 +12045,38 @@ if (tryN < 4) setTimeout(function () { myeTokenizeMigrate(tryN + 1); }, 6000);  
 return;
 }
 const jobs = (function () {
-if (!(myGroups || []).length) {   // 内存里空（首屏键没读回来/被别的补丁清过）→ 直接从存储再捞一次
+if (!(myGroups || []).length) {   // 内存里空 → v13：绕过 xyStore 直读 localStorage
+/* 根因（12-22 实锤）：idb.js 对超大键（>200KB）首屏先塞一个空占位、真正内容靠后台补读，
+   所以 my-emoji-groups（7.12MB）在启动瞬间经 xyStore.get() 永远读到空；v12 拿同一个 store 兜底，
+   又读一次空 → jobs=0 → 判「没活干」，两次备份里 stage 都是 nothing-to-do、groups=0。
+   localStorage 那份是同步的、当场就有，直接读它。 */
+let v = null;
 try {
-const raw = myEmojiStore().get('my-emoji-groups');
-const v = typeof raw === 'string' ? JSON.parse(raw || 'null') : raw;
-if (Array.isArray(v) && v.length) myGroups = v;
+const raw = localStorage.getItem(MYE_KEY());
+if (raw) { const p = JSON.parse(raw); if (Array.isArray(p) && p.length) v = p; }
 } catch (e0) {}
+if (!v) {
+try {
+const raw2 = myEmojiStore().get('my-emoji-groups');
+const p2 = typeof raw2 === 'string' ? JSON.parse(raw2 || 'null') : raw2;
+if (Array.isArray(p2) && p2.length) v = p2;
+} catch (e1) {}
+}
+if (v) myGroups = v;
 }
 return myeTokJobs();
 })();
-if (!jobs.length) { if (tryN === 0) myeTokMark('nothing-to-do'); return; }
+if (!jobs.length) {
+if (tryN === 0) {
+let prev = null;
+try { prev = JSON.parse(localStorage.getItem('xy-home-v2:__v11-emoji') || 'null'); } catch (eP) {}
+if (!prev || prev.stage !== 'done') myeTokMark('nothing-to-do');   // 已经全部转完，就别把 done 覆盖成 nothing-to-do
+}
+/* v13：空结果不再直接收工。一天不重启的用法下，这次启动是唯一机会，
+   而大键的补读是异步的 —— 多等几轮，总共约 60 秒内还有 6 次机会。 */
+if (tryN < 6) setTimeout(function () { myeTokenizeMigrate(tryN + 1); }, 8000 + tryN * 4000);
+return;
+}
 window.__myeTokBusy = 1;
 (async function () {
 let done = 0;
@@ -11965,6 +12104,21 @@ window.__myeTokBusy = 0;
 myeTokenizeMigrate(0);
 };
 } catch (e) {}
+/* v13：一天不重启的用法下「只在启动跑一次」等于没有机会 —— 每次回到前台补跑一遍（已是 done 就跳过） */
+try {
+if (!window.__myeV13Vis) {
+window.__myeV13Vis = 1;
+document.addEventListener('visibilitychange', function () {
+try {
+if (document.visibilityState !== 'visible') return;
+let m = null;
+try { m = JSON.parse(localStorage.getItem('xy-home-v2:__v11-emoji') || 'null'); } catch (eM) {}
+if (m && m.stage === 'done') return;
+myeTokenizeMigrate(0);
+} catch (eV) {}
+});
+}
+} catch (e2) {}
 
 function myeApplyIdb(v) {
 try {
