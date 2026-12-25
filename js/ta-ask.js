@@ -3784,9 +3784,11 @@ surveyRender();
 };
 window.openSurveyDetail = function (rec) {
 try {
+try { if (window.chatSurveyRepairCard) window.chatSurveyRepairCard(rec); } catch (eRp) {} // v14：详情页同样走一次答案自愈
 const qs = Array.isArray(rec && rec.surveyQs) ? rec.surveyQs : [];
 const answers = Array.isArray(rec && rec.surveyAnswers) ? rec.surveyAnswers : [];
-const done = !!(rec && rec.surveyStatus === 'done');
+const allAnswered = qs.length > 0 && qs.every((q, i) => typeof answers[i] === 'string' && answers[i].trim());
+const done = !!(rec && (rec.surveyStatus === 'done' || allAnswered));
 const nDone = answers.filter(a => typeof a === 'string' && a.trim()).length;
 if (!qs.length) { toast('这份问卷没有题目'); return; }
 const bankTexts = function () {

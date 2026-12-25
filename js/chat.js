@@ -367,6 +367,142 @@ function chatBlkReconcileFlat(prefix) {
     });
   }).catch(function () { chatBlkMigrateMark({ ok: false, reason: 'reconcile-error', ts: Date.now() }); return false; });
 }
+/* ===== v15 私人精简版：三件事，只在数据层动手，不改任何 UI =====
+   ① chatBlkUnionOrphans：块与扁平互为补集（谁都不是谁的子集）时求并集写回块。
+      default 房间就是这种：块里 1788 条（9-30~10-30）、扁平 2365 条（9-30~12-22），
+      块里独有 323 条（10-22~10-25 的对话）在扁平里没有 → 界面上那几天只剩卡片。
+      这里按 uid 求并集、按 ts 排序写回，回读校验通过才删扁平与旧块；任何一步失败就整体放弃，绝不做减法。
+   ② snapTokHtml / snapPaintImgs：撤回快照 orig 里的内联整图换成 @@m: 令牌（那 3.46MB 全是媒体池里已有的图）。
+   ③ v15Sweep：把上面两件跑一遍，打标可续跑。失败只会「没做」，不会「做错」。 */
+function v15Mark(flag, obj) { try { localStorage.setItem(flag, JSON.stringify(Object.assign({ ts: Date.now() }, obj || {}))); } catch (e) {} }
+function chatBlkUnionOrphans(prefix) {
+  const FLAG = 'xy-home-v2:__v15-union:' + prefix;
+  try { if (localStorage.getItem(FLAG)) return Promise.resolve(false); } catch (e) {}
+  if (!window.idbGet || !window.idbSet) return Promise.resolve(false);
+  try { if (window.activePrefix && window.activePrefix() === prefix) return Promise.resolve(false); } catch (e) {}
+  return Promise.all([window.idbGet(prefix + ':chat-blk-idx'), window.idbGet(prefix + ':chat-msgs')]).then(function (r) {
+    let idx = null;
+    try { idx = JSON.parse(typeof r[0] === 'string' ? r[0] : JSON.stringify(r[0])); } catch (e) {}
+    const flat = chatBlkArrOf(r[1]);
+    if (!idx || !Array.isArray(idx.blocks) || !idx.blocks.length || !flat || !flat.length) return false;
+    return Promise.all(idx.blocks.map(function (b) { return window.idbGet(prefix + ':' + b.k).catch(function () { return null; }); })).then(function (parts) {
+      let blk = [];
+      for (let i = 0; i < parts.length; i++) {
+        let a = parts[i];
+        if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { a = null; } }
+        if (!Array.isArray(a)) return false; // 有一块读不出来 → 整轮放弃（保命优先）
+        blk = blk.concat(a);
+      }
+      const uidOf = function (m) { return (m && typeof m.uid === 'string' && m.uid) ? m.uid : ''; };
+      const seenU = {}, seenK = {};
+      blk.forEach(function (m) { const u = uidOf(m); if (u) seenU[u] = 1; else seenK[chatBlkMsgKey(m)] = 1; });
+      const add = [];
+      flat.forEach(function (m) {
+        const u = uidOf(m);
+        if (u ? seenU[u] : seenK[chatBlkMsgKey(m)]) return;
+        if (u) seenU[u] = 1; else seenK[chatBlkMsgKey(m)] = 1;
+        add.push(m);
+      });
+      if (!add.length) { v15Mark(FLAG, { ok: true, reason: 'nothing-to-add', blk: blk.length, flat: flat.length }); return false; }
+      const union = blk.concat(add).sort(function (a, b) { return ((a && a.ts) || 0) - ((b && b.ts) || 0); });
+      const chunks = chatBlkSplit(union);
+      const nb = [];
+      let s = idx.nextSeq || (idx.blocks.length + 1000);
+      let p = Promise.resolve();
+      chunks.forEach(function (c) {
+        const k = 'chat-blk-' + (s++);
+        p = p.then(function () { return persistMsgsToIdb(prefix + ':' + k, c); }).then(function (ok) {
+          if (ok === false) throw new Error('blk-write-fail');
+          nb.push({ k: k, bytes: msgsBytes(c), n: c.length });
+        });
+      });
+      return p.then(function () {
+        const nstr = JSON.stringify({ v: 1, blocks: nb, total: union.length, nextSeq: s });
+        return window.idbSet(prefix + ':chat-blk-idx', nstr).then(function (ok) {
+          if (ok === false) throw new Error('idx-write-fail');
+          return window.idbGet(prefix + ':chat-blk-idx').then(function (back) {
+            let bidx = null;
+            try { bidx = JSON.parse(typeof back === 'string' ? back : JSON.stringify(back)); } catch (e) {}
+            if (!bidx || (bidx.total || 0) !== union.length) throw new Error('idx-verify-fail'); // 校验不过 → 旧块与扁平都留着
+            const live = {}; nb.forEach(function (b) { live[b.k] = 1; });
+            (idx.blocks || []).forEach(function (b) { if (!live[b.k] && window.idbDelete) { try { window.idbDelete(prefix + ':' + b.k); } catch (e) {} } });
+            try { if (window.idbDelete) window.idbDelete(prefix + ':chat-msgs'); } catch (e) {}
+            try { localStorage.removeItem(prefix + ':chat-msgs'); } catch (e) {}
+            v15Mark(FLAG, { ok: true, reason: 'union-merged', blk: blk.length, flat: flat.length, add: add.length, total: union.length, blocks: nb.length });
+            return true;
+          });
+        });
+      });
+    });
+  }).catch(function (e) {
+    try { v15Mark(FLAG + ':err', { msg: String((e && e.message) || e) }); } catch (e2) {}
+    return false;
+  });
+}
+const SNAP_TOK_SRC_RE = /src="data:image\/[a-z+]+;base64,[A-Za-z0-9+\/=]+"/g;
+function snapTokHtml(html) {
+  if (typeof html !== 'string' || html.indexOf('data:image') < 0) return Promise.resolve(html);
+  if (!window.mochiMediaTokenize) return Promise.resolve(html);
+  const hit = html.match(SNAP_TOK_SRC_RE) || [];
+  const uniq = [];
+  hit.forEach(function (s) { const u = s.slice(5, -1); if (uniq.indexOf(u) < 0) uniq.push(u); });
+  if (!uniq.length) return Promise.resolve(html);
+  return Promise.all(uniq.map(function (u) {
+    try { return Promise.resolve(window.mochiMediaTokenize(u, { noCache: true })).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); }
+  })).then(function (toks) {
+    let o = html;
+    uniq.forEach(function (u, i) {
+      const t = toks[i];
+      if (t && typeof t === 'string' && t.indexOf('@@m:') === 0) o = o.split('"' + u + '"').join('"' + t + '"');
+    });
+    return o;
+  }).catch(function () { return html; });
+}
+function snapPaintImgs(root) {
+  if (!root || !root.querySelectorAll) return;
+  let imgs = null;
+  try { imgs = root.querySelectorAll('img[src^="@@m:"]'); } catch (e) { return; }
+  for (let i = 0; i < imgs.length; i++) {
+    const im = imgs[i];
+    const v = im.getAttribute('src');
+    if (!v || im.__snapPainted === v) continue;
+    im.__snapPainted = v;
+    try { emojiPaintSrc(im, v); } catch (e) {}
+  }
+}
+function v15SweepOrig(prefix) {
+  const FLAG = 'xy-home-v2:__v15-orig:' + prefix;
+  try { if (localStorage.getItem(FLAG)) return; } catch (e) {}
+  if (!window.mochiMediaTokenize || !Array.isArray(msgs) || !msgs.length) return;
+  const list = [];
+  for (let i = 0; i < msgs.length; i++) { const m = msgs[i]; if (m && typeof m.orig === 'string' && m.orig.indexOf('data:image') >= 0) list.push(i); }
+  if (!list.length) { v15Mark(FLAG, { ok: true, n: 0 }); return; }
+  let k = 0, changed = 0;
+  const step = function () {
+    if (k >= list.length || window.activePrefix() !== prefix) {
+      if (changed) { try { saveMsgs(); } catch (e) {} }
+      v15Mark(FLAG, { ok: k >= list.length, n: list.length, done: k, changed: changed });
+      return;
+    }
+    const m = msgs[list[k++]];
+    if (!m || typeof m.orig !== 'string') { setTimeout(step, 5); return; }
+    snapTokHtml(m.orig).then(function (h) {
+      if (h && h !== m.orig) { m.orig = h; changed++; }
+      setTimeout(step, 15);
+    }).catch(function () { setTimeout(step, 15); });
+  };
+  step();
+}
+function v15Sweep() {
+  try { chatBlkUnionOrphans('xy-home-v2:default'); } catch (e) {}
+  try { v15SweepOrig(window.activePrefix()); } catch (e) {}
+}
+(function () {
+  const run = function () { setTimeout(v15Sweep, 8000); };
+  if (window.__mochiDataReady) run();
+  else document.addEventListener('mochi-restore-done', function h15() { document.removeEventListener('mochi-restore-done', h15); run(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(v15Sweep, 4000); });
+})();
 function chatBlkReadAll(prefix, idx) {
   const blocks = idx.blocks || [];
   let out = [];
@@ -3501,6 +3637,7 @@ b.innerHTML = '<span style="opacity:.6;font-size:12px;cursor:pointer">' + who + 
 b.dataset.showing = '0';
 } else {
 b.innerHTML = b.dataset.orig;
+snapPaintImgs(b); // v15：快照里的图现在是 @@m: 令牌，展开时回填（原来是内联整图）
 b.dataset.showing = '1';
 }
 chatRetractToggleAfter('toggle'); // #871：展开/收起＝滚动区内容高突变，按钉住/解钉两态做贴底或落定重落
@@ -4542,10 +4679,57 @@ if (j >= 0) { item.dataset.idx = String(j); return { rec: msgs[j], idx: j }; }
 if (okFast) return { rec: rec, idx: _i };
 return rec ? { rec: rec, idx: _i } : null;
 }
+/* v14：问卷卡自愈。2026-12-24 出现过一次「TA 已经在聊天里答了『我的选择：是』，
+   卡片却一直显示『正在作答 · 已答 0/1』、详情里写『未作答』」——也就是卡片记录上的
+   surveyAnswers/surveyStatus 那次没被写进去。这里在渲染时按聊天记录里的答案回填：
+   只要后面跟着一条以「【题干】」开头的 TA 消息，就把答案认回来；只有真的对不上才不动。 */
+function surveyCardRepair(rec) {
+try {
+const qs = Array.isArray(rec.surveyQs) ? rec.surveyQs : [];
+if (!qs.length) return;
+const cur = Array.isArray(rec.surveyAnswers) ? rec.surveyAnswers.slice() : [];
+let need = false;
+for (let i = 0; i < qs.length; i++) if (!(typeof cur[i] === 'string' && cur[i].trim())) { need = true; break; }
+if (!need) return;
+const rIdx = msgs.indexOf(rec);
+if (rIdx < 0) return;
+const baseTs = rec.ts || rec.surveyTs || 0;
+const next = cur.slice();
+for (let i = 0; i < qs.length; i++) {
+if (typeof next[i] === 'string' && next[i].trim()) continue;
+const q = qs[i];
+const tag = '【' + String((q && q.text) || '').trim() + '】';
+if (tag === '【】') continue;
+for (let j = rIdx + 1; j < msgs.length && j < rIdx + 120; j++) {
+const m = msgs[j];
+if (!m || (m.side || '') !== 'in' || typeof m.text !== 'string') continue;
+if (baseTs && (m.ts || 0) < baseTs - 5000) continue;
+if (m.text.indexOf(tag) !== 0) continue;
+let v = m.text.slice(tag.length).trim();
+if (v.indexOf('我的选择：') === 0) v = v.slice(5).trim();
+if (!v) continue;
+next[i] = v;
+break;
+}
+}
+if (next.join('\u0001') === cur.join('\u0001')) return;
+rec.surveyAnswers = next;
+const filled = next.filter(a => typeof a === 'string' && a.trim()).length;
+try {
+const l = window.__surveyRepair = window.__surveyRepair || [];
+if (l.length >= 20) l.shift();
+l.push({ t: Date.now(), ts: rec.surveyTs || rec.ts || 0, filled: filled, of: qs.length });
+} catch (e0) {}
+setTimeout(function () { try { saveMsgs(); } catch (e1) {} }, 0); // 渲染期不写盘，挪到本轮结束
+} catch (e) {}
+}
+window.chatSurveyRepairCard = function (rec) { surveyCardRepair(rec); };
 function surveyCardHtml(rec) {
+surveyCardRepair(rec);
 const qs = Array.isArray(rec.surveyQs) ? rec.surveyQs : [];
 const answers = Array.isArray(rec.surveyAnswers) ? rec.surveyAnswers : [];
-const done = rec.surveyStatus === 'done';
+const allAnswered = qs.length > 0 && qs.every((q, i) => typeof answers[i] === 'string' && answers[i].trim());
+const done = rec.surveyStatus === 'done' || allAnswered;
 const nDone = answers.filter(a => typeof a === 'string' && a.trim()).length;
 let rows = '';
 qs.forEach((q, i) => {
@@ -4567,16 +4751,38 @@ favHeartHtml(rec) +
 }
 window.chatSyncSurveyCard = function (surveyTs, status, answers) {
 if (!surveyTs) return;
-for (let i = msgs.length - 1; i >= 0; i--) {
+const apply = function (i, why) {
 const r = msgs[i];
-if (r && r.special === 'ask-survey' && r.surveyTs === surveyTs) {
+if (!r) return false;
 r.surveyStatus = status;
 r.surveyAnswers = Array.isArray(answers) ? answers : [];
 saveMsgs();
 const el = body.querySelector('.msg-survey[data-idx="' + i + '"]');
 if (el) el.innerHTML = surveyCardHtml(r);
-return;
+try {
+const l = window.__surveySyncLog = window.__surveySyncLog || [];
+if (l.length >= 20) l.shift();
+l.push({ t: Date.now(), ts: surveyTs, why: why, idx: i });
+} catch (e0) {}
+return true;
+};
+for (let i = msgs.length - 1; i >= 0; i--) {
+const r = msgs[i];
+if (r && r.special === 'ask-survey' && r.surveyTs === surveyTs) { apply(i, 'exact'); return; }
 }
+/* v14：精确定位失败时不再静默放弃（2026-12-24 那张卡就是这么坏的）。
+   退一步按时间就近找同一条问卷卡（±3 分钟），再退一步就认最近一张还在作答的。 */
+let near = -1, nearD = 180000;
+for (let i = msgs.length - 1; i >= 0; i--) {
+const r = msgs[i];
+if (!r || r.special !== 'ask-survey') continue;
+const d = Math.abs((r.surveyTs || r.ts || 0) - surveyTs);
+if (d <= nearD) { nearD = d; near = i; }
+}
+if (near >= 0) { apply(near, 'near:' + nearD); return; }
+for (let i = msgs.length - 1; i >= 0; i--) {
+const r = msgs[i];
+if (r && r.special === 'ask-survey' && r.surveyStatus !== 'done') { apply(i, 'latest-sent'); return; }
 }
 };
 const GAME_CHAT_CARDS = {
@@ -5673,6 +5879,18 @@ hideTyping();
 addIn(arr[i], opts);
 i++;
 if (i < arr.length) setTimeout(step, 400);
+else {
+/* v14：卡片自己的回应说完之后，若 TA 这一轮「还在想」（回复速度最长可设 600 秒），
+   把「正在输入」重新挂回去。原来 hideTyping 之后就不管了，看起来就像那一发被卡片顶掉。 */
+try {
+const _tp = turnPendingFor(myCid);
+const _t = replyTurns[myCid];
+const _l = window.__v14CardVsTurn = window.__v14CardVsTurn || [];
+if (_l.length >= 20) _l.shift();
+_l.push({ t: Date.now(), cid: myCid, pending: _tp, dueIn: _t ? Math.round((_t.due - Date.now()) / 1000) : -1 });
+if (_tp) showTyping();
+} catch (eK) {}
+}
 }, Math.max(400, i === 0 ? (firstDelay || randInt(800, 1400)) : randInt(700, 1300)));
 };
 step();
@@ -6299,6 +6517,18 @@ saveMsgs();
 if (msgs[idx].side === 'out') syncLastMineText();
 }
 b.dataset.orig = b.innerHTML; // FIX #572d：撤回瞬间把渲染快照留住（原行为），点开就地展开这份快照
+/* v15：快照里的内联整图（一张 100KB+）异步换成 @@m: 令牌，避免每撤回一次就多存一份图。
+   显示仍走同一份 HTML，展开时 snapPaintImgs 回填；令牌化失败就保持原样，不影响任何行为。 */
+try {
+const _v15raw = b.dataset.orig;
+if (_v15raw.indexOf('data:image') >= 0) {
+snapTokHtml(_v15raw).then(function (h) {
+if (!h || h === _v15raw) return;
+if (b.dataset.orig === _v15raw) b.dataset.orig = h;
+if (msgs[idx] && msgs[idx].orig === _v15raw) { msgs[idx].orig = h; saveMsgs(); }
+}).catch(function () {});
+}
+} catch (e15) {}
 b.innerHTML = '<span style="opacity:.6;font-size:12px;cursor:pointer">' + (side === 'out' ? '我' : '对方') + '撤回了一条消息</span>';
 bindToggle(b, side);
 }
@@ -6466,6 +6696,10 @@ return { text: reply, type: type, cards: replyCards };
 }
 const TURN_HOLD = 1500, TURN_HOLD_MAX = 8000;
 const replyTurns = {}; /* cid -> { due, cap, timer } */
+/* v14：某一轮回复是否还挂着（供「正在输入」判断——卡片回复不该把这一行留在灭的状态） */
+function turnPendingFor(cid) {
+try { const t = replyTurns[cid || (window.__activeCid || 'default')]; return !!(t && t.timer); } catch (e) { return false; }
+}
 window.__replyTurnKeys = function () { try { return Object.keys(replyTurns); } catch (e) { return []; } }; // 只读诊断：此刻有哪几个联系人各排着一轮
 function scheduleReply() {
 if (Number(cfg()['turn-en']) === 1) return scheduleReplyTurn();
@@ -6554,13 +6788,27 @@ const quoteSrc = lastMineQuote;
 const quoteSrcIdx = lastMineIdx;
 const quoteKey = quoteSrc && typeof quoteSrc === 'object' ? String(quoteSrc.t || '') + '\n' + (quoteSrc.imgs || []).join() : String(quoteSrc || '');
 const c = cfg();
-if (!sameCid()) { hideTyping(); return; }
+if (!sameCid()) { deferReplyTurn(myCid); return; } // v14：换桌面不再静默作废这一发，先挂起来等回去
 hideTyping();
 if (hit(c['touch-prob'])) {
 performPoke();
 return;
 }
 deliverTurn(c, sameCid, quoteSrc, quoteSrcIdx, quoteKey);
+}
+/* v14：把「这一轮还没发出去」的回复挂起重试（每 3 秒看一次，最多等 20 分钟）。
+   原来这里直接 return，人只要中途去看过别的桌面，那一发就永久消失——600 秒的设置下几乎必然踩到。 */
+function deferReplyTurn(myCid) {
+try {
+const n = (window.__turnDeferN = (window.__turnDeferN || 0) + 1);
+try {
+const l = window.__turnDeferLog = window.__turnDeferLog || [];
+if (l.length >= 20) l.shift();
+l.push(Date.now() + ':' + String(myCid) + ':' + n);
+} catch (e0) {}
+if (n > 400) { window.__turnDeferN = 0; try { (window.__turnDropped = window.__turnDropped || []).push(Date.now() + ':' + String(myCid)); } catch (e1) {} return; }
+setTimeout(function () { runReplyTurn(myCid); }, 3000);
+} catch (e) {}
 }
 async function replyOnce(c, quote, silent, quoteIdx) {
 try { console.log('[mochi-reply] replyOnce #%s quote=%s silent=%s', (window.__replyOnceDiag=(window.__replyOnceDiag||0)+1), !!quote, !!silent); } catch(e){}
