@@ -367,77 +367,32 @@ function chatBlkReconcileFlat(prefix) {
     });
   }).catch(function () { chatBlkMigrateMark({ ok: false, reason: 'reconcile-error', ts: Date.now() }); return false; });
 }
-/* ===== v15 私人精简版：三件事，只在数据层动手，不改任何 UI =====
-   ① chatBlkUnionOrphans：块与扁平互为补集（谁都不是谁的子集）时求并集写回块。
-      default 房间就是这种：块里 1788 条（9-30~10-30）、扁平 2365 条（9-30~12-22），
-      块里独有 323 条（10-22~10-25 的对话）在扁平里没有 → 界面上那几天只剩卡片。
-      这里按 uid 求并集、按 ts 排序写回，回读校验通过才删扁平与旧块；任何一步失败就整体放弃，绝不做减法。
-   ② snapTokHtml / snapPaintImgs：撤回快照 orig 里的内联整图换成 @@m: 令牌（那 3.46MB 全是媒体池里已有的图）。
-   ③ v15Sweep：把上面两件跑一遍，打标可续跑。失败只会「没做」，不会「做错」。 */
-function v15Mark(flag, obj) { try { localStorage.setItem(flag, JSON.stringify(Object.assign({ ts: Date.now() }, obj || {}))); } catch (e) {} }
-function chatBlkUnionOrphans(prefix) {
-  const FLAG = 'xy-home-v2:__v15-union:' + prefix;
-  try { if (localStorage.getItem(FLAG)) return Promise.resolve(false); } catch (e) {}
-  if (!window.idbGet || !window.idbSet) return Promise.resolve(false);
-  try { if (window.activePrefix && window.activePrefix() === prefix) return Promise.resolve(false); } catch (e) {}
-  return Promise.all([window.idbGet(prefix + ':chat-blk-idx'), window.idbGet(prefix + ':chat-msgs')]).then(function (r) {
-    let idx = null;
-    try { idx = JSON.parse(typeof r[0] === 'string' ? r[0] : JSON.stringify(r[0])); } catch (e) {}
-    const flat = chatBlkArrOf(r[1]);
-    if (!idx || !Array.isArray(idx.blocks) || !idx.blocks.length || !flat || !flat.length) return false;
-    return Promise.all(idx.blocks.map(function (b) { return window.idbGet(prefix + ':' + b.k).catch(function () { return null; }); })).then(function (parts) {
-      let blk = [];
-      for (let i = 0; i < parts.length; i++) {
-        let a = parts[i];
-        if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { a = null; } }
-        if (!Array.isArray(a)) return false; // 有一块读不出来 → 整轮放弃（保命优先）
-        blk = blk.concat(a);
-      }
-      const uidOf = function (m) { return (m && typeof m.uid === 'string' && m.uid) ? m.uid : ''; };
-      const seenU = {}, seenK = {};
-      blk.forEach(function (m) { const u = uidOf(m); if (u) seenU[u] = 1; else seenK[chatBlkMsgKey(m)] = 1; });
-      const add = [];
-      flat.forEach(function (m) {
-        const u = uidOf(m);
-        if (u ? seenU[u] : seenK[chatBlkMsgKey(m)]) return;
-        if (u) seenU[u] = 1; else seenK[chatBlkMsgKey(m)] = 1;
-        add.push(m);
-      });
-      if (!add.length) { v15Mark(FLAG, { ok: true, reason: 'nothing-to-add', blk: blk.length, flat: flat.length }); return false; }
-      const union = blk.concat(add).sort(function (a, b) { return ((a && a.ts) || 0) - ((b && b.ts) || 0); });
-      const chunks = chatBlkSplit(union);
-      const nb = [];
-      let s = idx.nextSeq || (idx.blocks.length + 1000);
-      let p = Promise.resolve();
-      chunks.forEach(function (c) {
-        const k = 'chat-blk-' + (s++);
-        p = p.then(function () { return persistMsgsToIdb(prefix + ':' + k, c); }).then(function (ok) {
-          if (ok === false) throw new Error('blk-write-fail');
-          nb.push({ k: k, bytes: msgsBytes(c), n: c.length });
-        });
-      });
-      return p.then(function () {
-        const nstr = JSON.stringify({ v: 1, blocks: nb, total: union.length, nextSeq: s });
-        return window.idbSet(prefix + ':chat-blk-idx', nstr).then(function (ok) {
-          if (ok === false) throw new Error('idx-write-fail');
-          return window.idbGet(prefix + ':chat-blk-idx').then(function (back) {
-            let bidx = null;
-            try { bidx = JSON.parse(typeof back === 'string' ? back : JSON.stringify(back)); } catch (e) {}
-            if (!bidx || (bidx.total || 0) !== union.length) throw new Error('idx-verify-fail'); // 校验不过 → 旧块与扁平都留着
-            const live = {}; nb.forEach(function (b) { live[b.k] = 1; });
-            (idx.blocks || []).forEach(function (b) { if (!live[b.k] && window.idbDelete) { try { window.idbDelete(prefix + ':' + b.k); } catch (e) {} } });
-            try { if (window.idbDelete) window.idbDelete(prefix + ':chat-msgs'); } catch (e) {}
-            try { localStorage.removeItem(prefix + ':chat-msgs'); } catch (e) {}
-            v15Mark(FLAG, { ok: true, reason: 'union-merged', blk: blk.length, flat: flat.length, add: add.length, total: union.length, blocks: nb.length });
-            return true;
-          });
-        });
-      });
-    });
-  }).catch(function (e) {
-    try { v15Mark(FLAG + ':err', { msg: String((e && e.message) || e) }); } catch (e2) {}
-    return false;
-  });
+/* ===== v16：把「标记写了、数据没写」这件事修掉，并加上问卷卡归一 =====
+   v15 的教训（12-26 备份实测）：__v15-orig 标记 changed=23，但库里 orig 一个字都没变——
+   saveMsgs 走 requestIdleCallback 延迟落盘，页面切后台/被回收，写入就被冻住了，标记却已落 LS。
+   v16 三条铁律：
+   ① 只在页面可见时干活（document.hidden 直接退出）；
+   ② 写完立刻回读校验（条数 + 令牌数 / 卡片状态），校验不过就删标记、下次重来；
+   ③ 直写 prefix:chat-msgs（绕开 arch 增量日志），并同步重置 arch 基线。
+   三件事：并回 default 房间 323 条、orig 令牌化、问卷卡有答案却非 done 的归一。 */
+function v16Mark(flag, obj) { try { localStorage.setItem(flag, JSON.stringify(Object.assign({ ts: Date.now() }, obj || {}))); } catch (e) {} }
+function v16Arr(v) {
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'string') { try { const a = JSON.parse(v); return Array.isArray(a) ? a : null; } catch (e) { return null; } }
+  return null;
+}
+function v16ReadAny(k) {
+  const fromLs = function () { try { const s = localStorage.getItem(k); return s === null ? undefined : s; } catch (e) { return undefined; } };
+  if (!window.idbGet) return Promise.resolve(fromLs());
+  return Promise.resolve(window.idbGet(k)).then(function (v) {
+    if (v === undefined || v === null) return fromLs(); // chat-blk-idx 这类小键可能只在 localStorage
+    return v;
+  }).catch(function () { return fromLs(); });
+}
+function v16TokN(arr) {
+  let n = 0;
+  for (let i = 0; i < (arr || []).length; i++) { const m = arr[i]; if (m && typeof m.orig === 'string' && m.orig.indexOf('@@m:') >= 0) n++; }
+  return n;
 }
 const SNAP_TOK_SRC_RE = /src="data:image\/[a-z+]+;base64,[A-Za-z0-9+\/=]+"/g;
 function snapTokHtml(html) {
@@ -470,22 +425,122 @@ function snapPaintImgs(root) {
     try { emojiPaintSrc(im, v); } catch (e) {}
   }
 }
-function v15SweepOrig(prefix) {
-  const FLAG = 'xy-home-v2:__v15-orig:' + prefix;
+/* ① 把孤儿块里独有的消息并回扁平表（只增不减；回读条数对不上就整体放弃） */
+function v16MergeOrphan() {
+  const prefix = 'xy-home-v2:default';
+  const FLAG = 'xy-home-v2:__v16-merge';
+  try { if (localStorage.getItem(FLAG)) return Promise.resolve(false); } catch (e) {}
+  if (!window.idbGet || !window.idbSet) return Promise.resolve(false);
+  try { if (window.activePrefix && window.activePrefix() === prefix) return Promise.resolve(false); } catch (e) {}
+  let idx = null, flat = null, blk = [];
+  return v16ReadAny(prefix + ':chat-blk-idx').then(function (raw) {
+    try { idx = JSON.parse(typeof raw === 'string' ? raw : JSON.stringify(raw)); } catch (e) { idx = null; }
+    return v16ReadAny(prefix + ':chat-msgs');
+  }).then(function (f) {
+    flat = v16Arr(f);
+    if (!idx || !Array.isArray(idx.blocks) || !idx.blocks.length || !flat || !flat.length) {
+      v16Mark(FLAG, { ok: false, reason: 'no-idx-or-flat', hasIdx: !!idx, flat: flat ? flat.length : -1 });
+      return null;
+    }
+    return Promise.all(idx.blocks.map(function (b) { return v16ReadAny(prefix + ':' + b.k); }));
+  }).then(function (parts) {
+    if (!parts) return null;
+    for (let i = 0; i < parts.length; i++) {
+      const a = v16Arr(parts[i]);
+      if (!a) { v16Mark(FLAG, { ok: false, reason: 'blk-unreadable', i: i }); return null; } // 读不全就整轮放弃
+      blk = blk.concat(a);
+    }
+    const uidOf = function (m) { return (m && typeof m.uid === 'string' && m.uid) ? m.uid : ''; };
+    const seenU = {}, seenK = {};
+    blk.forEach(function (m) { const u = uidOf(m); if (u) seenU[u] = 1; else seenK[chatBlkMsgKey(m)] = 1; });
+    const add = [];
+    flat.forEach(function (m) {
+      const u = uidOf(m);
+      if (u ? seenU[u] : seenK[chatBlkMsgKey(m)]) return;
+      if (u) seenU[u] = 1; else seenK[chatBlkMsgKey(m)] = 1;
+      add.push(m);
+    });
+    if (!add.length) { v16Mark(FLAG, { ok: true, reason: 'nothing-to-add', blk: blk.length, flat: flat.length }); return null; }
+    const merged = blk.concat(add).sort(function (a, b) { return ((a && a.ts) || 0) - ((b && b.ts) || 0); });
+    return Promise.resolve(persistMsgsToIdb(prefix + ':chat-msgs', merged)).then(function () {
+      return v16ReadAny(prefix + ':chat-msgs');
+    }).then(function (back) {
+      const gotArr = v16Arr(back) || [];
+      if (gotArr.length !== merged.length) throw new Error('flat-verify-fail ' + gotArr.length + '/' + merged.length);
+      (idx.blocks || []).forEach(function (b) { try { if (window.idbDelete) window.idbDelete(prefix + ':' + b.k); } catch (e) {} });
+      try { if (window.idbDelete) window.idbDelete(prefix + ':chat-blk-idx'); } catch (e) {}
+      try { localStorage.removeItem(prefix + ':chat-blk-idx'); } catch (e) {}
+      try { if (typeof chatLedgerSave === 'function') chatLedgerSave(prefix, merged.length, msgsBytes(merged)); } catch (e) {}
+      v16Mark(FLAG, { ok: true, reason: 'merged', blk: blk.length, flat: flat.length, add: add.length, total: merged.length });
+      return true;
+    });
+  }).catch(function (e) { v16Mark(FLAG + ':err', { msg: String((e && e.message) || e) }); return false; });
+}
+/* ② 问卷卡：有答案却还停在 sent → 归一成 done（没答过的一张都不碰） */
+function v16SurveyFix(prefix) {
+  const FLAG = 'xy-home-v2:__v16-survey:' + prefix;
+  try { if (localStorage.getItem(FLAG)) return; } catch (e) {}
+  if (!Array.isArray(msgs) || !msgs.length) return;
+  try { if (window.activePrefix() !== prefix) return; } catch (e) { return; }
+  let fix = 0;
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i];
+    if (!m || m.special !== 'ask-survey' || m.surveyStatus === 'done') continue;
+    if (!Array.isArray(m.surveyAnswers) || !m.surveyAnswers.length) continue;
+    m.surveyStatus = 'done';
+    fix++;
+  }
+  if (!fix) { v16Mark(FLAG, { ok: true, fix: 0 }); return; }
+  Promise.resolve(persistMsgsToIdb(prefix + ':chat-msgs', msgs)).then(function () {
+    return window.idbGet(prefix + ':chat-msgs');
+  }).then(function (back) {
+    const got = v16Arr(back) || [];
+    let left = 0;
+    got.forEach(function (x) { if (x && x.special === 'ask-survey' && x.surveyStatus !== 'done' && (x.surveyAnswers || []).length) left++; });
+    if (!left && got.length === msgs.length) v16Mark(FLAG, { ok: true, fix: fix });
+    else { try { localStorage.removeItem(FLAG); } catch (e) {} v16Mark(FLAG + ':fail', { fix: fix, left: left, gotN: got.length }); }
+  }).catch(function (e) {
+    try { localStorage.removeItem(FLAG); } catch (e2) {}
+    v16Mark(FLAG + ':fail', { msg: String((e && e.message) || e) });
+  });
+}
+/* ③ orig 内联整图 → @@m: 令牌；只在可见时跑，写完回读校验 */
+function v16SweepOrig(prefix) {
+  const FLAG = 'xy-home-v2:__v16-orig:' + prefix;
   try { if (localStorage.getItem(FLAG)) return; } catch (e) {}
   if (!window.mochiMediaTokenize || !Array.isArray(msgs) || !msgs.length) return;
+  try { if (window.activePrefix() !== prefix) return; } catch (e) { return; }
+  if (document.hidden) return;
   const list = [];
   for (let i = 0; i < msgs.length; i++) { const m = msgs[i]; if (m && typeof m.orig === 'string' && m.orig.indexOf('data:image') >= 0) list.push(i); }
-  if (!list.length) { v15Mark(FLAG, { ok: true, n: 0 }); return; }
+  if (!list.length) { v16Mark(FLAG, { ok: true, n: 0 }); return; }
   let k = 0, changed = 0;
+  const finish = function () {
+    if (!changed) { v16Mark(FLAG, { ok: true, n: list.length, changed: 0 }); return; }
+    const want = v16TokN(msgs);
+    Promise.resolve(persistMsgsToIdb(prefix + ':chat-msgs', msgs)).then(function () {
+      return window.idbGet(prefix + ':chat-msgs');
+    }).then(function (back) {
+      const got = v16Arr(back) || [];
+      const hit = v16TokN(got);
+      if (got.length === msgs.length && hit >= want && hit > 0) {
+        try { chatArchPurge(prefix); chatArchSetBaseline(prefix, msgs); } catch (e) {}
+        v16Mark(FLAG, { ok: true, n: list.length, changed: changed, verified: hit });
+      } else {
+        try { localStorage.removeItem(FLAG); } catch (e) {}
+        v16Mark(FLAG + ':fail', { want: want, hit: hit, gotN: got.length, memN: msgs.length });
+      }
+    }).catch(function (e) {
+      try { localStorage.removeItem(FLAG); } catch (e2) {}
+      v16Mark(FLAG + ':fail', { msg: String((e && e.message) || e) });
+    });
+  };
   const step = function () {
-    if (k >= list.length || window.activePrefix() !== prefix) {
-      if (changed) { try { saveMsgs(); } catch (e) {} }
-      v15Mark(FLAG, { ok: k >= list.length, n: list.length, done: k, changed: changed });
-      return;
-    }
+    if (k >= list.length) { finish(); return; }
+    if (document.hidden) return; // 中途切后台：不打标，回前台重来
+    try { if (window.activePrefix() !== prefix) return; } catch (e) { return; }
     const m = msgs[list[k++]];
-    if (!m || typeof m.orig !== 'string') { setTimeout(step, 5); return; }
+    if (!m || typeof m.orig !== 'string') { setTimeout(step, 10); return; }
     snapTokHtml(m.orig).then(function (h) {
       if (h && h !== m.orig) { m.orig = h; changed++; }
       setTimeout(step, 15);
@@ -493,15 +548,19 @@ function v15SweepOrig(prefix) {
   };
   step();
 }
-function v15Sweep() {
-  try { chatBlkUnionOrphans('xy-home-v2:default'); } catch (e) {}
-  try { v15SweepOrig(window.activePrefix()); } catch (e) {}
+function v16Apply() {
+  try { v16MergeOrphan(); } catch (e) {}
+  let p = '';
+  try { p = window.activePrefix(); } catch (e) { p = ''; }
+  if (!p) return;
+  try { v16SurveyFix(p); } catch (e) {}
+  setTimeout(function () { try { v16SweepOrig(p); } catch (e) {} }, 2500);
 }
 (function () {
-  const run = function () { setTimeout(v15Sweep, 8000); };
-  if (window.__mochiDataReady) run();
-  else document.addEventListener('mochi-restore-done', function h15() { document.removeEventListener('mochi-restore-done', h15); run(); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(v15Sweep, 4000); });
+  const arm = function () { if (!document.hidden) setTimeout(v16Apply, 6000); };
+  if (window.__mochiDataReady) arm();
+  else document.addEventListener('mochi-restore-done', function h16() { document.removeEventListener('mochi-restore-done', h16); arm(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(v16Apply, 3000); });
 })();
 function chatBlkReadAll(prefix, idx) {
   const blocks = idx.blocks || [];
@@ -4790,8 +4849,7 @@ gomoku: { icon: '⚫', name: '五子棋' },
 c4: { icon: '🔵', name: '四子棋' },
 ms: { icon: '💣', name: '合作扫雷' },
 linkup: { icon: '🔗', name: '连连看' },
-match3: { icon: '🍬', name: '消消乐' },
-auction: { icon: '🔨', name: '心意币拍卖会' }
+match3: { icon: '🍬', name: '消消乐' }
 };
 function wishCardIsPending(rec) {
 if (!rec || rec.special !== 'wish') return false;
@@ -7464,7 +7522,6 @@ if (kind === 'snake') { if (window.openSnakePanel) window.openSnakePanel(); retu
 if (kind === 'gomoku') { if (window.openGomokuPanel) window.openGomokuPanel(); return; }
 if (kind === 'linkup') { if (window.openLinkupPanel) window.openLinkupPanel(); return; }
 if (kind === 'match3') { if (window.openMatch3Panel) window.openMatch3Panel(); return; }
-if (kind === 'auction') { if (window.openAuctionPanel) window.openAuctionPanel(); return; }
 }
 const INVITE_KIND_META = {
 rps: { title: '猜拳邀请' },
@@ -7473,7 +7530,6 @@ snake: { title: '游戏邀请' },
 gomoku: { title: '游戏邀请' },
 linkup: { title: '游戏邀请' },
 match3: { title: '游戏邀请' },
-auction: { title: '游戏邀请' },
 cuddle: { title: '贴贴邀请' }
 };
 function sendTaInvite(inv, name) {
@@ -7505,14 +7561,13 @@ if (window.taInviteDraw) {
 inv = window.taInviteDraw(c);
 } else {
 if (cfgn(c, 'ai-rps-en', 1) === 1 && hit(cfgn(c, 'ai-rps-prob', 8))) inv = { kind: 'rps', text: '想和你猜拳，来一局？' };
-else if (cfgn(c, 'ai-game-en', 1) === 1 && hit(cfgn(c, 'ai-game-prob', 5))) { // #301：邀请池扩到六款（原 pong/snake 二选一）
+else if (cfgn(c, 'ai-game-en', 1) === 1 && hit(cfgn(c, 'ai-game-prob', 5))) { // #301：邀请池五款（原 pong/snake 二选一）
 const GINV_POOL = [
 { kind: 'pong', text: '想和你玩一局 Pong，来吗？' },
 { kind: 'snake', text: '想和你玩双人贪吃蛇，来吗？' },
 { kind: 'gomoku', text: '想和你玩一局五子棋，来吗？' },
 { kind: 'linkup', text: '来玩连连看嘛，一起清完整张棋盘' },
-{ kind: 'match3', text: '一起玩消消乐呀，冲个目标分' },
-{ kind: 'auction', text: '拍卖会上新啦，来跟我抢拍品呀' }
+{ kind: 'match3', text: '一起玩消消乐呀，冲个目标分' }
 ];
 inv = GINV_POOL[Math.floor(Math.random() * GINV_POOL.length)]; }
 }

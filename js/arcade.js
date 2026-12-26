@@ -15,7 +15,7 @@ function pick(arr) { return arr && arr.length ? arr[Math.floor(Math.random() * a
 const LUCKY_KEYS = [
 { k: 'pong', name: 'Pong' }, { k: 'snake', name: '双人贪吃蛇' }, { k: 'c4', name: '四子棋' },
 { k: 'memory', name: '记忆翻牌' }, { k: 'gomoku', name: '五子棋' }, { k: 'linkup', name: '连连看' },
-{ k: 'match3', name: '消消乐' }, { k: 'auction', name: '心意币拍卖会' },
+{ k: 'match3', name: '消消乐' },
 { k: 'fishing', name: '双人钓鱼' }, { k: 'ms', name: '合作扫雷' }, { k: 'brick', name: '双人打砖块' }
 ];
 function luckyKey() {
@@ -75,7 +75,6 @@ const gk = readJson('gomoku-stats', { w: 0, l: 0, d: 0 });
 const mem = readJson('memory-stats', { clears: 0, bestChem: 0 });
 const lk = readJson('linkup-stats', { clears: 0, bestChem: 0 });
 const m3 = readJson('match3-stats', { clears: 0, bestChem: 0 });
-const au = readJson('auction-stats', { sessions: 0, myWins: 0, spentFen: 0 });
 const fs_ = readJson('fishing-stats', { totalCast: 0, totalEarned: 0 });
 const ms_ = readJson('ms-stats', { play: 0, win: 0 });
 const bk_ = readJson('brick-stats', { plays: 0, layers: 0 });
@@ -87,14 +86,13 @@ return [
 { ico: '🃏', name: '记忆翻牌', line: '通关 ' + mem.clears + ' 局 · 最佳默契 ' + mem.bestChem },
 { ico: '🔗', name: '连连看', line: '清完 ' + lk.clears + ' 局 · 最佳默契 ' + lk.bestChem },
 { ico: '🍬', name: '消消乐', line: '通关 ' + m3.clears + ' 局 · 最佳默契 ' + m3.bestChem },
-{ ico: '🔨', name: '心意币拍卖会', line: au.sessions + ' 场 · 拍得 ' + au.myWins + ' 件 · 花了 ' + yuan(au.spentFen) },
 { ico: '🎣', name: '双人钓鱼', line: '抛竿 ' + fs_.totalCast + ' 次 · 累计赚 ' + yuan(fs_.totalEarned) },
 { ico: '💣', name: '合作扫雷', line: '合作 ' + ms_.play + ' 局 · 完成 ' + ms_.win + ' 次' },
 { ico: '🧱', name: '双人打砖块', line: '玩过 ' + bk_.plays + ' 局 · 通关 ' + bk_.layers + ' 层' }
 ];
 }
 function played(k) {
-const m = { pong: 'pong-stats', snake: 'snake-score', c4: 'c4-stats', memory: 'memory-stats', gomoku: 'gomoku-stats', linkup: 'linkup-stats', match3: 'match3-stats', auction: 'auction-stats', fishing: 'fishing-stats', ms: 'ms-stats', brick: 'brick-stats' };
+const m = { pong: 'pong-stats', snake: 'snake-score', c4: 'c4-stats', memory: 'memory-stats', gomoku: 'gomoku-stats', linkup: 'linkup-stats', match3: 'match3-stats', fishing: 'fishing-stats', ms: 'ms-stats', brick: 'brick-stats' };
 try { return !!localStorage.getItem(prefix() + ':' + m[k]); } catch (e) { return false; }
 }
 function badges() {
@@ -102,19 +100,14 @@ const gk = readJson('gomoku-stats', { w: 0, l: 0, d: 0 });
 const mem = readJson('memory-stats', { clears: 0, bestChem: 0 });
 const lk = readJson('linkup-stats', { clears: 0, bestChem: 0 });
 const m3 = readJson('match3-stats', { clears: 0, bestChem: 0 });
-const au = readJson('auction-stats', { myWins: 0, sessions: 0 });
 const drops = loadDrops();
-let bagN = 0;
-try { const a = JSON.parse(localStorage.getItem(prefix() + ':auction-items') || '[]'); if (Array.isArray(a)) bagN = a.length; } catch (e) {}
-const playedN = ['pong', 'snake', 'c4', 'memory', 'gomoku', 'linkup', 'match3', 'auction', 'fishing', 'ms', 'brick'].filter(played).length;
+const playedN = ['pong', 'snake', 'c4', 'memory', 'gomoku', 'linkup', 'match3', 'fishing', 'ms', 'brick'].filter(played).length;
 return [
 { ico: '⚫', name: '五子棋首胜', on: gk.w >= 1 },
 { ico: '🥋', name: '五子棋十胜', on: gk.w >= 10 },
 { ico: '💞', name: '默契满分', on: Math.max(mem.bestChem || 0, lk.bestChem || 0, m3.bestChem || 0) >= 100 },
 { ico: '🔗', name: '连连看×5', on: lk.clears >= 5 },
 { ico: '🍬', name: '消消乐×5', on: m3.clears >= 5 },
-{ ico: '🔨', name: '首次拍品', on: au.myWins >= 1 },
-{ ico: '🎒', name: '收藏家', on: bagN >= 5 },
 { ico: '🎡', name: '游戏体验官', on: playedN >= 6, tip: '玩过 6 种以上小游戏' },
 { ico: '🌠', name: '第一件摆件', on: drops.length >= 1 },
 { ico: '✨', name: '摆件全收集', on: drops.length >= DROP_POOL.length },

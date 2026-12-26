@@ -7196,52 +7196,15 @@ padding-bottom:max(var(--mochi-safe-bottom, env(safe-area-inset-bottom, 0px)), 8
 .m3-status { min-height:20px; font-size:13px; color:var(--muted); text-align:center; }
 @keyframes pairgame-blink { 50% { outline-color:transparent; } }
 @keyframes pairgame-shake { 25% { transform:translateX(-3px); } 75% { transform:translateX(3px); } }
-.au-wrap { display:flex; flex-direction:column; align-items:center; gap:10px; padding:6px 4px 4px; }
-.au-topbar { display:flex; justify-content:space-between; align-items:center; width:100%; font-size:12px; color:var(--muted); }
-.au-balance { font-variant-numeric:tabular-nums; }
-.au-stage { position:relative; width:100%; }
-.au-item { display:flex; flex-direction:column; align-items:center; gap:5px; padding:14px 8px 12px; border:1px solid rgba(127,127,127,.22); border-radius:12px; background:rgba(127,127,127,.06); }
-.au-ico { font-size:50px; line-height:1.15; }
-.au-name { font-size:16px; font-weight:600; }
-.au-desc { font-size:12px; color:var(--muted); }
-.au-bid { margin-top:3px; font-size:15px; font-weight:700; color:#c2571f; font-variant-numeric:tabular-nums; }
-[data-theme="dark"] .au-bid { color:#ffb37a; }
-.au-bids { display:flex; gap:7px; width:100%; }
-.au-bids .pong-overlay-btn { flex:1; padding-left:2px; padding-right:2px; }
-.au-bids button:disabled { opacity:.45; }
-.au-bids .pong-overlay-btn2 { background:rgba(0,0,0,.07); color:var(--ink,#222); }
-[data-theme="dark"] .au-bids .pong-overlay-btn2 { background:rgba(255,255,255,.16); color:#f0f0f0; }
-.au-status { min-height:20px; font-size:13px; color:var(--muted); text-align:center; }
-.au-ov-ico { font-size:44px; margin-bottom:4px; line-height:1.2; }
-.au-item.au-in > :not(.au-bid) { animation:auin .3s cubic-bezier(.2,.8,.3,1.1) both; }
-.au-item.au-in > :nth-child(2) { animation-delay:45ms; }
-.au-item.au-in > :nth-child(3) { animation-delay:90ms; }
-.au-item.au-in > :nth-child(4) { animation-delay:135ms; }
 @keyframes auin { from { opacity:0; transform:translateY(8px) scale(.92); } to { opacity:1; transform:none; } }
-.au-bid { animation:aubump .26s ease-out; transform-origin:center bottom; }
 @keyframes aubump { 0% { transform:scale(1.22); } 100% { transform:scale(1); } }
-.au-lead-ta { color:#7a5af5; }
-[data-theme="dark"] .au-lead-ta { color:#c4b5fd; }
-.au-bids button:active { transform:scale(.94); }
-#au-overlay:not([hidden]) > * { animation:auovin .26s ease both; }
-#au-overlay:not([hidden]) > :nth-child(2) { animation-delay:50ms; }
-#au-overlay:not([hidden]) > :nth-child(3) { animation-delay:100ms; }
 @keyframes auovin { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
-.au-ov-win .au-ov-ico { animation:auhammer .5s cubic-bezier(.2,.8,.3,1.3); }
 @keyframes auhammer { 0% { transform:scale(2.1) rotate(-8deg); opacity:0; } 55% { transform:scale(.9) rotate(2deg); opacity:1; } 78% { transform:scale(1.1); } 100% { transform:scale(1); } }
-.au-ov-ta .au-ov-ico { animation:augrab .48s ease-in-out; }
 @keyframes augrab { 0%,100% { transform:translateX(0); } 20% { transform:translateX(-9px) rotate(-7deg); } 45% { transform:translateX(8px) rotate(6deg); } 70% { transform:translateX(-5px) rotate(-4deg); } }
-.au-ov-pass .au-ov-ico { animation:aupass .55s ease forwards; }
 @keyframes aupass { 0% { transform:none; opacity:1; filter:none; } 100% { transform:translateY(6px) scale(.86); opacity:.55; filter:grayscale(.9); } }
 @media (prefers-reduced-motion: reduce) {
 .au-item.au-in > *, .au-bid, #au-overlay:not([hidden]) > *, .au-ov-win .au-ov-ico,
-.au-ov-ta .au-ov-ico, .au-ov-pass .au-ov-ico { animation:none !important; }
 }
-.au-help-body { width:92%; max-width:300px; text-align:left; font-size:12.5px; line-height:1.75; color:rgba(255,255,255,.92); overflow-y:auto; max-height:48vh; }
-.au-help-body b { color:#ffd479; }
-.au-how-step { text-align:left; }
-#au-chat-auction-panel .au-start-help, .au-how-link { margin-top:8px; font-size:12px; padding:7px 16px; }
-[data-theme="dark"] .au-how-step { color:rgba(255,255,255,.75); }
 select.mochi-custom-select-native { display:none; }
 .mochi-custom-select { position:relative; display:inline-block; vertical-align:middle; }
 .mochi-custom-select-trig {
@@ -7268,181 +7231,11 @@ background:transparent; border:none; border-radius:8px; color:var(--ink); cursor
 }
 .mochi-cs-opt.on { background:var(--btn-bg); color:var(--btn-ink); font-weight:600; }
 .mochi-cs-group { padding:8px 12px 4px; font-size:11px; color:var(--muted); font-weight:700; }
-#au-intro, #au-help {
-position:fixed; inset:0; border-radius:0; z-index:1320;
-display:flex; flex-direction:column; align-items:center; justify-content:center;
-gap:12px; padding:22px 18px; background:rgba(12,16,26,.92);
-}
-#au-help { z-index:1330; }
-#au-intro[hidden], #au-help[hidden] { display:none; }
 #au-overlay.au-ov-fs {
 position:fixed; inset:0; z-index:1325; border-radius:0;
 padding:max(env(safe-area-inset-top, 0px), 22px) 18px max(env(safe-area-inset-bottom, 0px), 22px);
 }
-#au-overlay.au-ov-fs .pong-overlay-body { flex:1; min-height:0; overflow-y:auto; }
-#au-overlay.au-ov-fs[hidden] { display:none; }
-#au-overlay:not(.au-ov-fs) { overflow-y:auto; justify-content:center; justify-content:safe center; }
-.au-intro-title { font-size:19px; font-weight:800; color:#fff; letter-spacing:.5px; }
-.au-intro-steps { width:100%; max-width:340px; text-align:left; font-size:13.5px; line-height:2; color:rgba(255,255,255,.93); max-height:58vh; overflow-y:auto; padding:0 4px; box-sizing:border-box; }
-.au-intro-steps b { color:#ffd479; }
-.au-intro-stat { font-size:12.5px; color:rgba(255,255,255,.82); }
-#au-intro .pong-overlay-btn, #au-help .pong-overlay-btn { min-width:210px; }
-#au-intro .pong-overlay-btns { flex-direction:column; align-items:center; }
-#chat-auction-panel:not(.game-fs) { height:auto; min-height:min(68%, 560px); max-height:68%; }
-#chat-auction-panel .poke-card-scroll { min-height:0; max-height:none; }
-#au-wallet-hint { padding:2px 4px 0; font-size:12px; line-height:1.5; color:#b0621f; text-align:center; }
 [data-theme="dark"] #au-wallet-hint { color:#ffb37a; }
-@media (max-height:500px) { #chat-auction-panel:not(.game-fs) { min-height:82%; max-height:82%; } }
-#au-intro, #au-help { overflow-y:auto; justify-content:center; justify-content:safe center; }
-.au-rare { display:inline-block; font-size:10px; padding:1px 6px; border-radius:8px; margin-right:2px; vertical-align:1px; }
-.au-r0 { background:rgba(0,0,0,.08); color:var(--ink,#222); }
-.au-r1 { background:rgba(58,127,213,.16); color:#2b62a8; }
-.au-r2 { background:rgba(240,173,40,.25); color:#9c6a00; font-weight:700; }
-[data-theme="dark"] .au-r0 { background:rgba(255,255,255,.14); color:#eee; }
-[data-theme="dark"] .au-r1 { background:rgba(88,150,230,.25); color:#9ec4f5; }
-[data-theme="dark"] .au-r2 { background:rgba(240,173,40,.28); color:#ffd479; }
-.feed-imgs { position: relative; }
-.feed-imgs.feed-imgs-blank { min-height:132px; border-radius:10px; background:linear-gradient(135deg,#fff2f6,#f1f6ff); box-shadow:inset 0 0 0 1px rgba(0,0,0,.06); }
-.feed-imgs.feed-imgs-blank::before { content:'贴纸卡片'; position:absolute; left:10px; top:8px; font-size:11px; color:rgba(0,0,0,.28); }
-[data-theme="dark"] .feed-imgs.feed-imgs-blank { background:linear-gradient(135deg,#2b2b33,#232833); }
-[data-theme="dark"] .feed-imgs.feed-imgs-blank::before { color:rgba(255,255,255,.3); }
-.feed-sticker { position: absolute; width: 44px; height: 44px; transform: translate(-50%, -50%); cursor: pointer; z-index: 2; filter: drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
-.feed-sticker img { width: 100%; height: 100%; object-fit: contain; }
-.feed-sticker-emoji { font-size: 30px; line-height: 44px; }
-.feed-imgs.feed-sticker-picking { cursor: crosshair; }
-.feed-imgs.feed-sticker-picking::after { content: ''; position: absolute; inset: 0; z-index: 1; background: rgba(255, 107, 157, .08); pointer-events: none; }
-.feed-pick-hint { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0; padding: 7px 10px; background: rgba(0, 0, 0, .55); color: #fff; font-size: 12px; border-radius: 8px; pointer-events: none; }
-.feed-pick-hint button { border: 0; background: none; color: #fff; font-size: 12px; padding: 4px 6px; cursor: pointer; pointer-events: auto; }
-.feed-mem-card { position: relative; margin: 0 0 12px; padding: 12px 30px 12px 14px; border-radius: 14px; cursor: pointer; }
-.feed-mem-label { font-size: 12px; font-weight: 600; color: #ff6b9d; margin-bottom: 6px; }
-.feed-mem-body { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #444; }
-.feed-mem-body img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex: 0 0 auto; }
-.feed-mem-body span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.feed-mem-dismiss { position: absolute; top: 8px; right: 8px; border: none; background: none; color: #999; font-size: 13px; padding: 4px; cursor: pointer; }
-.feed-post.feed-hl { outline: 2px solid rgba(255,107,157,.55); outline-offset: 2px; border-radius: 14px; animation: feedHl 2.4s ease; }
-@keyframes feedHl { 0%,60% { background: rgba(255,107,157,.08); } 100% { background: transparent; } }
-.mood-emoji-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0; }
-.mood-emoji-item { border: 1.5px solid transparent; border-radius: 12px; padding: 8px 2px 6px; background: rgba(255,255,255,.5); text-align: center; cursor: pointer; }
-.mood-emoji-item.sel { border-color: #ff6b9d; background: rgba(255,107,157,.1); }
-.mood-emoji-face { font-size: 24px; display: block; }
-.mood-emoji-name { font-size: 11px; color: #666; }
-.mood-note-input { width: 100%; box-sizing: border-box; border: 1px solid rgba(0,0,0,.1); border-radius: 10px; padding: 8px 10px; font-size: 13px; background: rgba(255,255,255,.6); }
-.mood-save-btn { margin-top: 8px; width: 100%; border: none; border-radius: 10px; padding: 9px 0; font-size: 14px; font-weight: 600; color: #fff; background: linear-gradient(135deg, #ff6b9d, #ff9a76); cursor: pointer; }
-.mood-ta-line { margin-top: 8px; font-size: 12px; color: #888; text-align: center; }
-.mood-month-nav { display: flex; justify-content: flex-end; gap: 6px; }
-.mood-month-nav button { border: 1px solid rgba(0,0,0,.1); background: rgba(255,255,255,.6); border-radius: 8px; width: 28px; height: 24px; font-size: 14px; cursor: pointer; }
-.mood-legend { display: flex; gap: 14px; font-size: 11px; color: #777; margin-top: 2px; }
-.ml-me { color: #ff6b9d; }
-.ml-ta { color: #6ba7ff; }
-.mood-month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 10px; }
-.mood-cell { min-height: 40px; border-radius: 8px; background: rgba(255,255,255,.45); text-align: center; font-size: 10px; }
-.mood-dow { min-height: 18px; background: none; color: #999; line-height: 18px; }
-.mood-day.today { outline: 1.5px solid #ff6b9d; }
-.mood-dnum { display: block; color: #999; margin-top: 2px; }
-.mood-dfaces { display: flex; justify-content: center; gap: 2px; font-style: normal; font-size: 13px; }
-.mood-dfaces i { font-style: normal; }
-.mood-month-stats { margin-top: 8px; font-size: 12px; color: #666; }
-.mood-entry-card { cursor: pointer; transition: transform .12s, box-shadow .12s; }
-.mood-entry-card:active { transform: scale(.985); }
-.mood-entry-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.mood-entry-sub { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--muted, #888); }
-.mood-entry-go { font-size: 12px; color: var(--muted, #888); }
-.mood-entry-row { display: flex; align-items: center; gap: 10px; font-size: 13px; padding: 3px 2px; }
-.mood-entry-k { flex: none; width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted, #888); }
-.mood-entry-v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-[data-theme="dark"] .mood-entry-v { color: var(--ink, #e8e8e8); }
-.tg-bubble { position:absolute; top:6px; left:50%; transform:translate(-50%,-6px); max-width:82%; background:rgba(20,20,24,.86); color:#fff; font-size:12px; line-height:1.5; padding:5px 11px; border-radius:12px; z-index:6; opacity:0; pointer-events:none; transition:opacity .22s, transform .22s; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 3px 10px rgba(0,0,0,.22); }
-.tg-bubble.show { opacity:1; transform:translate(-50%,0); }
-.m3-tile.m3-bomb { box-shadow:inset 0 0 0 2px #ff9d4d; }
-.m3-tile.m3-line { box-shadow:inset 0 0 0 2px #6fb7ff; }
-.arc-wrap { padding:4px 2px; display:flex; flex-direction:column; gap:10px; }
-.arc-home-entry { flex:none; display:inline-flex; align-items:center; gap:4px; padding:7px 13px; border:1px solid rgba(0,0,0,.1); border-radius:99px; background:rgba(255,255,255,.92); font:inherit; font-size:12px; font-weight:600; color:var(--ink,#111); cursor:pointer; white-space:nowrap; -webkit-tap-highlight-color:transparent; transition:transform .12s; }
-.arc-home-entry:active { transform:scale(.96); }
-[data-theme="dark"] .arc-home-entry { background:var(--dark-card-92,rgba(30,30,34,.92)); border-color:var(--dark-border,rgba(255,255,255,.12)); color:var(--ink,#e8e8e8); }
-.arc-lucky { font-size:13px; background:rgba(255,179,71,.14); border:1px solid rgba(255,179,71,.4); border-radius:10px; padding:8px 12px; text-align:center; }
-.arc-lucky.done { opacity:.66; }
-.arc-sec { font-size:13px; font-weight:600; margin-top:2px; }
-.arc-sec .arc-sub { font-size:11px; font-weight:400; color:var(--muted); margin-left:8px; }
-.arc-row { display:flex; align-items:center; gap:10px; padding:5px 2px; border-bottom:1px dashed rgba(127,127,127,.16); font-size:13px; }
-.arc-ico { width:22px; text-align:center; }
-.arc-name { width:104px; flex:none; }
-.arc-line { color:var(--muted); font-size:12px; }
-.arc-badges { display:flex; flex-wrap:wrap; gap:6px; }
-.arc-badge { font-size:11px; padding:4px 9px; border-radius:99px; background:rgba(127,127,127,.12); color:var(--muted); }
-.arc-badge.on { background:rgba(255,179,71,.2); color:#b7791f; font-weight:600; }
-[data-theme="dark"] .arc-badge.on { color:#ffc98a; }
-.arc-drops { display:flex; flex-wrap:wrap; gap:6px; }
-.arc-drop { font-size:11px; padding:4px 9px; border-radius:9px; background:rgba(127,127,127,.1); color:var(--muted); }
-.arc-drop.on { background:rgba(91,143,249,.16); color:#3a7fd5; font-weight:600; }
-[data-theme="dark"] .arc-drop.on { color:#8fb8ff; }
-.au-bag-stat { text-align:center; font-size:11.5px; color:rgba(255,255,255,.62); margin:2px 0 10px; }
-.au-bag-stat b { color:#ffd479; font-weight:700; }
-.au-bag-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; max-width:340px; margin:0 auto; }
-.au-bag-card { position:relative; display:flex; flex-direction:column; gap:6px; padding:10px 10px 11px; box-sizing:border-box; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.1); border-radius:14px; text-align:center; }
-.au-bag-card.au-bag-rare { border-color:rgba(88,150,230,.45); }
-.au-bag-card.au-bag-ssr { border-color:rgba(240,173,40,.55); box-shadow:inset 0 0 14px rgba(240,173,40,.18); }
-.au-bag-badge { position:absolute; top:8px; right:8px; margin-right:0; z-index:1; }
-.au-bag-tile { height:62px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:34px; background:radial-gradient(circle at 50% 38%, rgba(255,255,255,.14), rgba(255,255,255,.03) 70%); }
-.au-bag-name { font-size:13px; font-weight:600; color:#fff; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.au-bag-meta { font-size:11px; color:rgba(255,255,255,.55); }
-.au-bag-meta.au-bag-from-ta { color:#9ec4f5; }
-.au-bag-send { display:block; width:100%; margin-left:0; border:none; border-radius:99px; padding:5px 0; font-size:11.5px; font-weight:600; color:#fff; background:rgba(255,107,157,.9); }
-.au-bag-send:active { transform:scale(.96); }
-.au-bag-empty { display:flex; flex-direction:column; align-items:center; gap:10px; padding:56px 0 40px; }
-.au-bag-empty-ico { font-size:52px; opacity:.85; }
-.au-bag-empty-t { font-size:14px; font-weight:600; color:rgba(255,255,255,.85); }
-.au-bag-empty-s { font-size:12px; color:rgba(255,255,255,.5); }
-.au-bag-empty-btn { margin-top:8px; }
-.au-ico-img { width:76px; height:76px; border-radius:16px; object-fit:cover; vertical-align:middle; background:#fff; }
-.au-bag-tile .au-bag-img { width:100%; height:100%; border-radius:10px; object-fit:cover; background:#fff; }
-.au-hist-img { width:18px; height:18px; border-radius:4px; object-fit:cover; vertical-align:-3px; margin-right:2px; background:#fff; }
-#au-editor {
-position:fixed; inset:0; z-index:1335; border-radius:0;
-display:flex; align-items:center; justify-content:center;
-padding:max(env(safe-area-inset-top, 0px), 14px) 14px max(env(safe-area-inset-bottom, 0px), 14px);
-background:rgba(12,16,26,.94); overflow-y:auto;
-justify-content:safe center;
-}
-#au-editor[hidden] { display:none; }
-.au-ed-card { width:100%; max-width:380px; max-height:100%; display:flex; flex-direction:column; gap:10px; box-sizing:border-box; }
-.au-ed-head { display:flex; align-items:center; gap:8px; }
-.au-ed-title { flex:1; font-size:15.5px; font-weight:800; color:#fff; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.au-ed-preview { display:flex; align-items:center; gap:12px; padding:12px; border-radius:14px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); }
-.au-ed-pface { width:56px; height:56px; flex:0 0 auto; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:32px; background:radial-gradient(circle at 50% 38%, rgba(255,255,255,.14), rgba(255,255,255,.03) 70%); overflow:hidden; }
-.au-ed-pface .au-ed-pimg { width:100%; height:100%; object-fit:cover; background:#fff; }
-.au-ed-pinfo { flex:1; min-width:0; }
-.au-ed-pname { font-size:14px; font-weight:700; color:#fff; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.au-ed-pdesc { font-size:11.5px; color:rgba(255,255,255,.6); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.au-ed-pbase { font-size:11.5px; color:#ffd479; margin-top:2px; }
-.au-ed-body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:2px; }
-.au-ed-label { font-size:11px; font-weight:700; color:rgba(255,255,255,.55); margin-top:4px; }
-.au-ed-grid { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
-.au-ed-ico { aspect-ratio:1; border:1px solid rgba(255,255,255,.1); border-radius:10px; background:rgba(255,255,255,.06); font-size:21px; line-height:1; color:#fff; padding:0; cursor:pointer; }
-.au-ed-ico.on { border-color:#ff6b9d; background:rgba(255,107,157,.16); }
-.au-ed-imgrow { display:flex; align-items:center; gap:8px; }
-.au-ed-imgprev { width:44px; height:44px; flex:0 0 auto; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:22px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); overflow:hidden; }
-.au-ed-imgprev img { width:100%; height:100%; object-fit:cover; }
-.au-ed-imgbtn { border:1px solid rgba(255,255,255,.16); border-radius:99px; padding:7px 14px; font-size:12px; font-weight:600; color:rgba(255,255,255,.88); background:rgba(255,255,255,.08); cursor:pointer; }
-.au-ed-inp { width:100%; box-sizing:border-box; border:1px solid rgba(255,255,255,.14); border-radius:10px; padding:10px 12px; font-size:13.5px; font-family:inherit; color:#fff; background:rgba(255,255,255,.07); }
-.au-ed-inp::placeholder { color:rgba(255,255,255,.38); }
-.au-ed-row2 { display:grid; grid-template-columns:minmax(0,1fr) 104px; gap:8px; }
-.au-ed-price { text-align:right; }
-.au-ed-switch { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; border-radius:10px; background:rgba(255,255,255,.05); font-size:12.5px; color:rgba(255,255,255,.85); }
-.au-ed-switch input { appearance:none; -webkit-appearance:none; flex:0 0 auto; width:40px; height:22px; margin:0; border-radius:99px; background:rgba(255,255,255,.18); position:relative; cursor:pointer; transition:background .15s; }
-.au-ed-switch input::after { content:''; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s; }
-.au-ed-switch input:checked { background:#ff6b9d; }
-.au-ed-switch input:checked::after { left:21px; }
-.au-ed-hint { font-size:11.5px; line-height:1.5; color:#ffb37a; }
-.au-ed-lib:empty { display:none; }
-.au-ed-lib-t { font-size:11px; color:rgba(255,255,255,.5); margin:2px 0 4px; }
-.au-ed-lib { display:flex; flex-wrap:wrap; gap:6px; }
-.au-ed-chip { display:flex; align-items:center; gap:5px; border:1px solid rgba(255,255,255,.1); border-radius:99px; padding:5px 11px; font-size:11.5px; color:rgba(255,255,255,.85); background:rgba(255,255,255,.06); cursor:pointer; max-width:100%; }
-.au-ed-chip.on { border-color:#ff6b9d; }
-.au-ed-chip img { width:18px; height:18px; border-radius:5px; object-fit:cover; background:#fff; }
-.au-ed-chip span, .au-ed-chip { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.au-ed-foot { display:flex; align-items:center; justify-content:center; gap:10px; padding-bottom:2px; }
-.au-ed-foot .pong-overlay-btn { min-width:0; flex:1; }
-.au-ed-del { color:#ff8f8f !important; }
 .msg-gift { align-self: center; width: 100%; display: flex; justify-content: center; margin: 8px 0; }
 .msg-gift-card {
 width: min(260px, 80vw); padding: 22px 18px 14px; border-radius: 20px; box-sizing: border-box;
@@ -10716,7 +10509,7 @@ return;
    先复制进 IndexedDB 并确认写成功，再删掉 localStorage 那份 —— 副本口径与 v6 总闸完全一致。 */
 (function () {
 function sweep() {
-  try { localStorage.setItem('xy-home-v2:__build-stamp', JSON.stringify({ v: 'v15', ts: 1798382000000, api: !!window.mochiMediaTokenize, paint: !!window.mochiMediaPaint, t: Date.now() })); } catch (eb) {}
+  try { localStorage.setItem('xy-home-v2:__build-stamp', JSON.stringify({ v: 'v16', ts: 1798389200000, api: !!window.mochiMediaTokenize, paint: !!window.mochiMediaPaint, t: Date.now() })); } catch (eb) {}
   try {
     /* v13：顺手清 IndexedDB 里的配额探针键（v11 只清了 localStorage，cmvu1wwtluo:__quota_probe__ 1MB 一直躺在 IDB 里）。
        只删键名以 __quota_probe__ 结尾的、由 data-backup 自己造的探针，不动任何真实数据。 */
@@ -10855,7 +10648,7 @@ arm();
            （名称+版号 / 部署时间+实时秒 / 版本检测行）收成一行；检测行随 ver-check.js 退役删除。
            data-build-ts / data-version 两属性保留：device.js 诊断、bg-keep 自检、pwa.js 旧包检测
            仍只读属性（诊断版本号走 data-version 兜底，device.js 两处缓存原生支持）。 -->
-      <div class="splash-ver" id="splash-ver" data-build-ts="1798382000000" data-version="v15">
+      <div class="splash-ver" id="splash-ver" data-build-ts="1798389200000" data-version="v16">
         <span class="sv-app">Mochi 字卡传讯 已完结停更</span>
       </div>
       <!-- v3.5.120：数据（IndexedDB 回填）加载完成前不显示「点击进入」按钮，
@@ -12951,7 +12744,7 @@ arm();
           <div class="lic-li">聊天 + 按钮展开更多功能面板（互动 / 小游戏 / 工具 / TA的提问 四分类）：互动类——邀请TA、通话、拍一拍、红包、心意集市、心意柜、头像和昵称互动、漂流瓶</div>
           <div class="lic-li">「邀请TA」半框内置【我的邀请】字卡库：预设 + 自定义分组，可存入 / 修改 / 删除邀请字卡，点字卡即可重复发送</div>
           <div class="lic-li">「邀请TA」半框顶部【📜 邀请记录】：查自己发出过的邀请与 TA 的回应（接受 / 拒绝 / 未回应）。<b>今天</b>的直接列出，更早的按日期折成一行、点日期展开，一次只露 5 天、点「加载更多」翻页；「清空记录」只清本桌面的邀请记录，问问TA 的记录不受影响</div>
-          <div class="lic-li">小游戏类——猜拳、Pong、贪吃蛇、打砖块、钓鱼、四子棋、扫雷、记忆翻牌、五子棋、连连看、消消乐、拍卖会；工具类——帮我决定、多人决定、问问TA、搜索记录、占卜、寻踪、此间、房间、心情日记</div>
+          <div class="lic-li">小游戏类——猜拳、Pong、贪吃蛇、打砖块、钓鱼、四子棋、扫雷、记忆翻牌、五子棋、连连看、消消乐；工具类——帮我决定、多人决定、问问TA、搜索记录、占卜、寻踪、此间、房间、心情日记</div>
           <div class="lic-li">朋友圈贴纸回复：配图动态下点「贴纸」，选表情包贴到照片上（张数不限制，自己贴的可点撤回），TA 会按评论概率回贴一张并进朋友圈通知</div>
           <div class="lic-li">回忆闪回：打开朋友圈时，「那年今天」的旧动态会以记忆卡置顶，点击定位到原动态并高亮，✕ 当天不再显示</div>
           <div class="lic-li">心情日记：桌面「日历」→ 顶部心情日记卡，每天选一个心情表情+一句话，TA 的心情按天生成；月视图两人心情曲线对照、心情日历格与连续记录统计（#303）</div>
@@ -13020,13 +12813,12 @@ arm();
           <details class="lic-grp">
             <summary><span class="lg-num">05</span><span class="lg-name">小游戏</span><span class="lg-count">15</span></summary>
             <div class="lg-body">
-          <div class="lic-li">入口：聊天更多功能 → 小游戏，共 13 项——游乐室 / 猜拳 / Pong / 贪吃蛇 / 打砖块 / 钓鱼 / 四子棋 / 扫雷 / 记忆翻牌 / 五子棋 / 连连看 / 消消乐 / 心意币拍卖会</div>
+          <div class="lic-li">入口：聊天更多功能 → 小游戏，共 12 项——游乐室 / 猜拳 / Pong / 贪吃蛇 / 打砖块 / 钓鱼 / 四子棋 / 扫雷 / 记忆翻牌 / 五子棋 / 连连看 / 消消乐</div>
           <div class="lic-li">游乐室：所有小游戏战绩聚合 + 徽章墙 + 限定摆件图鉴；每日随机一款「幸运游戏」奖励 ×2；五子棋/连连看/消消乐胜利有 8% 概率掉落限定摆件（互通收藏）</div>
-          <div class="lic-li">TA 会主动邀请玩 Pong / 贪吃蛇 / 猜拳 / 五子棋 / 连连看 / 消消乐 / 拍卖会，同意即直达；对局中 TA 会冒气泡说话（堵棋、连击、点错、抢拍品）</div>
+          <div class="lic-li">TA 会主动邀请玩 Pong / 贪吃蛇 / 猜拳 / 五子棋 / 连连看 / 消消乐，同意即直达；对局中 TA 会冒气泡说话（堵棋、连击、点错、抢拍品）</div>
           <div class="lic-li">五子棋（11×11 迷你盘）：三档难度，TA 每回合状态随机（认真 / 正常 / 放水 / 失误）但保证会堵你的成五点；连胜负战绩与先手规则同四子棋</div>
           <div class="lic-li">连连看（合作）：和 TA 轮流消除同款图案，连线不超过两个弯；TA 会快速找对、凭记忆翻牌，也会随缘点错；提示 ×3 / 洗牌 ×2，死锁自动洗牌</div>
           <div class="lic-li">消消乐（合作）：轮流交换相邻两格凑三连，连锁连消共同冲目标分；默认简单模式无道具，头部可切「💣 道具」——四连直线出 ↔️/↕️（清整行/整列）、L/T 交叉出 💥 炸弹、五连出 🌈 彩虹；TA 走最优步也会放水、手滑，达成目标结算默契与心意币</div>
-          <div class="lic-li">心意币拍卖会：每场 3 件拍品与 TA 轮番举牌，落槌价从心意币真实扣款（拍不到不花钱），TA 心理价位是暗的；拍品收进 🎒 小收藏</div>
           <div class="lic-li">对战三款：猜拳、Pong（四档难度）、四子棋（TA 每局状态随机：认真 / 放水 / 失误），累计战绩记录</div>
           <div class="lic-li">双人贪吃蛇同场抢食：三档速度分段提速 + 穿墙 / 安全模式开关，手机端打开自动全屏放大地图</div>
           <div class="lic-li">双人打砖块合作：各守半场共同清砖，球数可设 1~3，COMBO 连击与危险预警，结算按 ❤ 给出合作评级</div>
@@ -16304,112 +16096,6 @@ arm();
           </div>
         </div>
       </div>
-      <!-- 心意币拍卖会：聊天页底部半框（和 TA 轮番举牌竞拍，落槌价真扣心意币，拍品收进🎒） -->
-      <div class="poke-card" id="chat-auction-panel" hidden>
-        <div class="poke-card-head">
-          <span>心意币拍卖会 · <b id="au-partner-name">TA</b></span>
-          <div class="snake-head-actions">
-            <button class="snake-icon-btn" id="au-help-btn" title="怎么玩（玩法说明）">❓</button>
-            <button class="snake-icon-btn" id="au-bag" title="拍品收藏">🎒</button>
-            <button class="snake-icon-btn" id="au-sound" title="音效开关">🔊</button>
-            <button class="snake-icon-btn" id="au-history" title="拍卖记录">📜</button>
-            <button class="snake-icon-btn" id="au-add" title="自制拍品">➕</button>
-            <button class="snake-icon-btn" id="au-fs" title="全屏">⛶</button>            <button class="poke-card-close" id="au-close">✕</button>
-          </div>
-        </div>
-        <div class="poke-card-scroll">
-          <div class="au-wrap">
-            <div class="au-topbar"><span id="au-lot">每场 3 件拍品</span><span class="au-balance" id="au-balance">心意币 —</span></div>
-            <div class="au-stage" id="au-stage">
-              <div class="au-item" id="au-item"></div>
-              <div class="pong-overlay au-overlay" id="au-overlay" hidden>
-                <div class="pong-overlay-title" id="au-ov-title">心意币拍卖会</div>
-                <div class="pong-overlay-body" id="au-ov-body"></div>
-                <div class="pong-overlay-btns">
-                  <button class="pong-overlay-btn" id="au-btn-start" type="button">开场拍卖</button>
-                  <button class="pong-overlay-btn pong-overlay-btn2" id="au-btn-end" type="button" hidden>收摊</button>
-                </div>
-              </div>
-              <div class="pong-overlay au-overlay" id="au-help" hidden>
-                <div class="pong-overlay-title">怎么玩 · 拍卖会</div>
-                <div class="au-help-body">
-                  <b>①&nbsp;看拍品</b>：每件都有起拍价，先看它值多少。<br>
-                  <b>②&nbsp;出价</b>：点一个“出 ¥X”档位＝在当前价上加一档，压上你的价（按钮会直接显示你要出的钱）。<br>
-                  <b>③&nbsp;轮替</b>：你出价后 TA 会掂量掂量——跟价或放弃，轮到你时按钮才亮起。<br>
-                  <b>④&nbsp;成交</b>：谁最后是最高价，这件就归谁。<br>
-                  <b>·</b> 你是最高价 → 点<b>「落槌」</b>＝按现价买下（真扣心意币，收进 🎒）。<br>
-                  <b>·</b> TA 最高价 → 点<b>「放弃这件」</b>＝这件归 TA，不扣你的钱。<br>
-                  <b>·</b> 双方都不要 → <b>流拍</b>，收回仓库。<br>
-                  <b>⑤&nbsp;彩蛋</b>：TA 拍走的拍品过几天会寄回给你。<br>
-                  <b>⑥&nbsp;暗价</b>：TA 每件的心理价位是暗的（志在必得/常规/抠门/虚张声势），猜不准才好玩。<br>
-                  <b>⑦&nbsp;自制拍品</b>：点顶部 ➕ 打开编辑台——选一枚 emoji 或上传一张商品图，填名称/起拍价（还能留一句拍下彩蛋、勾「神秘拍品」蒙面上拍），你们的小宝贝就进奖池；编辑台底部的库条点一下即可改，删除要先确认。
-                </div>
-                <div class="pong-overlay-btns">
-                  <button class="pong-overlay-btn" id="au-help-close" type="button">知道啦</button>
-                </div>
-              </div>
-              <div class="au-fs-overlay" id="au-intro" hidden>
-                <div class="au-intro-title">💎 心意币拍卖会</div>
-                <div class="au-intro-steps" id="au-intro-steps"></div>
-                <div class="au-intro-stat" id="au-intro-stat"></div>
-                <div class="pong-overlay-btns">
-                  <button class="pong-overlay-btn" id="au-intro-start" type="button">开始拍卖</button>
-                  <button class="pong-overlay-btn pong-overlay-btn2" id="au-intro-help" type="button">详细玩法</button>
-                  <!-- #341 教学浮层是全屏的、盖住头部 ✕，没有这个出口用户想走只能先开局 -->
-                  <button class="pong-overlay-btn pong-overlay-btn2" id="au-intro-exit" type="button">先不玩</button>
-                </div>
-              </div>
-              <!-- #1041 自制拍品全屏编辑台（方案 A，用户选定）：所见即所得预览卡＋emoji 自选＋商品图片＋
-                   名称/介绍/底价/彩蛋＋蒙面开关；库条＝已有自制拍品点选即改。静态锚点在此、内容由 auction.js 渲染。 -->
-              <div class="au-fs-overlay au-editor" id="au-editor" hidden>
-                <div class="au-ed-card">
-                  <div class="au-ed-head">
-                    <div class="au-ed-title" id="au-ed-title">✏️ 自制拍品</div>
-                    <button class="snake-icon-btn" id="au-ed-close" type="button" title="关闭">✕</button>
-                  </div>
-                  <div class="au-ed-preview" id="au-ed-preview"></div>
-                  <div class="au-ed-body">
-                    <div class="au-ed-label">图标 · 选一个 emoji</div>
-                    <div class="au-ed-grid" id="au-ed-grid"></div>
-                    <div class="au-ed-label">商品图片（可选，盖过 emoji）</div>
-                    <div class="au-ed-imgrow">
-                      <div class="au-ed-imgprev" id="au-ed-imgprev">🖼️</div>
-                      <button class="au-ed-imgbtn" id="au-ed-imgbtn" type="button">上传图片</button>
-                      <button class="au-ed-imgbtn" id="au-ed-imgclear" type="button" hidden>移除</button>
-                    </div>
-                    <div class="au-ed-label">名称与底价</div>
-                    <input class="au-ed-inp" id="au-ed-name" maxlength="24" placeholder="名称（如：我们的灯笼）">
-                    <div class="au-ed-row2">
-                      <input class="au-ed-inp" id="au-ed-desc" maxlength="40" placeholder="一句话介绍（可选）">
-                      <input class="au-ed-inp au-ed-price" id="au-ed-base" inputmode="decimal" placeholder="¥20">
-                    </div>
-                    <div class="au-ed-label">拍下后的一句话彩蛋（可空）</div>
-                    <input class="au-ed-inp" id="au-ed-wish" maxlength="30" placeholder="例：第一盏留给你点">
-                    <label class="au-ed-switch"><span>神秘拍品（🎁 蒙面登场，落槌才揭晓）</span><input type="checkbox" id="au-ed-mystery"><i></i></label>
-                    <div class="au-ed-hint" id="au-ed-hint" hidden></div>
-                  </div>
-                  <div class="au-ed-lib" id="au-ed-lib"></div>
-                  <div class="au-ed-foot">
-                    <button class="pong-overlay-btn pong-overlay-btn2 au-ed-del" id="au-ed-del" type="button" hidden>删除</button>
-                    <button class="pong-overlay-btn pong-overlay-btn2" id="au-ed-cancel" type="button">取消</button>
-                    <button class="pong-overlay-btn" id="au-ed-save" type="button">保存</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="au-bids">
-              <button class="pong-overlay-btn" id="au-bid1" type="button">出 ¥</button>
-              <button class="pong-overlay-btn" id="au-bid5" type="button">出 ¥</button>
-              <button class="pong-overlay-btn" id="au-bid13" type="button">出 ¥</button>
-              <button class="pong-overlay-btn pong-overlay-btn2" id="au-pass" type="button">放弃这件</button>
-            </div>
-            <!-- #346 余额不足/账本未就绪提示行：出价键静默置灰时告诉用户为什么 -->
-            <div class="au-wallet-hint" id="au-wallet-hint" hidden></div>
-            <div class="au-status" id="au-status">点击「开场拍卖」</div>
-            <div class="pong-foot">落槌价从心意币里真扣 · TA 的心理价位是暗的 · 拍到的收进 🎒</div>
-          </div>
-        </div>
-      </div>
       <!-- 游乐室：聊天页底部半框（小游戏战绩聚合 + 徽章 + 幸运游戏 + 限定摆件图鉴，#301） -->
       <div class="poke-card" id="chat-arcade-panel" hidden>
         <div class="poke-card-head">
@@ -17168,10 +16854,6 @@ arm();
             <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.2" cy="15" r="2.7"/><circle cx="12" cy="8.2" r="2.7"/><circle cx="16.8" cy="15" r="2.7"/></svg></span>
             <span>消消乐</span>
           </button>
-          <button class="more-item" id="more-auction" data-mcat="game" title="心意币拍卖会（和TA竞拍）">
-            <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.4 5.4l6.2 6.2M14.6 3.2l6.2 6.2-2.2 2.2-6.2-6.2z"/><path d="M13.6 9.8l-8.4 8.4"/><path d="M4.2 21h7"/></svg></span>
-            <span>拍卖会</span>
-          </button>
           <button class="more-item" id="more-ck" data-mcat="tool" title="寻踪（打开 TA 的日常）">
             <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/><path d="M12 3a9 9 0 000 18"/></svg></span>
             <span>寻踪</span>
@@ -17738,7 +17420,7 @@ arm();
   // v3.5.123：readonly 起手（防 Chrome 密码弹条破坏表单签名）——这里立即解除，
   // 早于所有功能模块，任何设备都不会出现输入框不可用的情况
   (function () { var _ci = document.getElementById('chat-input'); if (_ci) _ci.readOnly = false; })();
-window.__jsErrors = window.__jsErrors || []; window.__mochiLoaded = window.__mochiLoaded || []; window.__mochiErrLoaded = window.__mochiErrLoaded || []; window.__mochiBootAt = Date.now(); window.__mochiJsFiles = ["device.js","idb.js","contacts.js","applock.js","card-lock.js","dcp-master.js","media-pool.js","storage-slim.js","perf-check.js","energy-check.js","flash-check.js","img-compress.js","img-ingest.js","clock.js","tabs.js","desktop-slider.js","quote-cards.js","personalize.js","chat.js","group-chat.js","chatcard.js","chat-settings.js","reply-settings.js","fav-settings.js","default-cards-data.js","dict-ext-data.js","default-cards.js","quote-spell.js","dream-free.js","mood-followup-data.js","mood-reply-cards.js","ta-mood-data.js","ta-mood.js","fav-reason-data.js","fav-reason.js","music-player.js","calendar.js","divination.js","avatar-lib.js","ta-ask.js","ck-question.js","incoming-requests.js","ta-invite.js","bg-keep.js","records.js","call.js","mail.js","feed.js","loc-lib.js","p2-features.js","gift-shop.js","memo-app.js","memo-arc.js","my-arc.js","period.js","accounting.js","garden.js","room.js","drift-bottle.js","decision.js","group-decision.js","pong.js","snake-game.js","breakout.js","connect-four.js","coop-mine.js","fishing.js","memory-game.js","gomoku.js","linkup.js","match3.js","auction.js","arcade.js","mood-diary.js","sfx.js","fullscreen.js","data-backup.js","feature-data.js","pwa.js","cjian.js","feature-hub.js","settings-help.js","onboarding.js","page-coach.js","card-audit.js","storage-guide.js","mobile-adapt.js"]; window.__mochiExtFiles = ["idb.js","contacts.js","applock.js","card-lock.js","dcp-master.js","media-pool.js","storage-slim.js","perf-check.js","energy-check.js","flash-check.js","img-compress.js","img-ingest.js","clock.js","tabs.js","desktop-slider.js","quote-cards.js","personalize.js","chat.js","group-chat.js","chatcard.js","chat-settings.js","reply-settings.js","fav-settings.js","default-cards-data.js","dict-ext-data.js","default-cards.js","quote-spell.js","dream-free.js","mood-followup-data.js","mood-reply-cards.js","ta-mood-data.js","ta-mood.js","fav-reason-data.js","fav-reason.js","music-player.js","calendar.js","divination.js","avatar-lib.js","ta-ask.js","ck-question.js","incoming-requests.js","ta-invite.js","bg-keep.js","records.js","call.js","mail.js","feed.js","loc-lib.js","p2-features.js","gift-shop.js","memo-app.js","memo-arc.js","my-arc.js","period.js","accounting.js","garden.js","room.js","drift-bottle.js","decision.js","group-decision.js","pong.js","snake-game.js","breakout.js","connect-four.js","coop-mine.js","fishing.js","memory-game.js","gomoku.js","linkup.js","match3.js","auction.js","arcade.js","mood-diary.js","sfx.js","fullscreen.js","data-backup.js","feature-data.js","cjian.js","feature-hub.js","settings-help.js","onboarding.js","page-coach.js","card-audit.js","storage-guide.js","mobile-adapt.js"];
+window.__jsErrors = window.__jsErrors || []; window.__mochiLoaded = window.__mochiLoaded || []; window.__mochiErrLoaded = window.__mochiErrLoaded || []; window.__mochiBootAt = Date.now(); window.__mochiJsFiles = ["device.js","idb.js","contacts.js","applock.js","card-lock.js","dcp-master.js","media-pool.js","storage-slim.js","perf-check.js","energy-check.js","flash-check.js","img-compress.js","img-ingest.js","clock.js","tabs.js","desktop-slider.js","quote-cards.js","personalize.js","chat.js","group-chat.js","chatcard.js","chat-settings.js","reply-settings.js","fav-settings.js","default-cards-data.js","dict-ext-data.js","default-cards.js","quote-spell.js","dream-free.js","mood-followup-data.js","mood-reply-cards.js","ta-mood-data.js","ta-mood.js","fav-reason-data.js","fav-reason.js","music-player.js","calendar.js","divination.js","avatar-lib.js","ta-ask.js","ck-question.js","incoming-requests.js","ta-invite.js","bg-keep.js","records.js","call.js","mail.js","feed.js","loc-lib.js","p2-features.js","gift-shop.js","memo-app.js","memo-arc.js","my-arc.js","period.js","accounting.js","garden.js","room.js","drift-bottle.js","decision.js","group-decision.js","pong.js","snake-game.js","breakout.js","connect-four.js","coop-mine.js","fishing.js","memory-game.js","gomoku.js","linkup.js","match3.js","arcade.js","mood-diary.js","sfx.js","fullscreen.js","data-backup.js","feature-data.js","pwa.js","cjian.js","feature-hub.js","settings-help.js","onboarding.js","page-coach.js","card-audit.js","storage-guide.js","mobile-adapt.js"]; window.__mochiExtFiles = ["idb.js","contacts.js","applock.js","card-lock.js","dcp-master.js","media-pool.js","storage-slim.js","perf-check.js","energy-check.js","flash-check.js","img-compress.js","img-ingest.js","clock.js","tabs.js","desktop-slider.js","quote-cards.js","personalize.js","chat.js","group-chat.js","chatcard.js","chat-settings.js","reply-settings.js","fav-settings.js","default-cards-data.js","dict-ext-data.js","default-cards.js","quote-spell.js","dream-free.js","mood-followup-data.js","mood-reply-cards.js","ta-mood-data.js","ta-mood.js","fav-reason-data.js","fav-reason.js","music-player.js","calendar.js","divination.js","avatar-lib.js","ta-ask.js","ck-question.js","incoming-requests.js","ta-invite.js","bg-keep.js","records.js","call.js","mail.js","feed.js","loc-lib.js","p2-features.js","gift-shop.js","memo-app.js","memo-arc.js","my-arc.js","period.js","accounting.js","garden.js","room.js","drift-bottle.js","decision.js","group-decision.js","pong.js","snake-game.js","breakout.js","connect-four.js","coop-mine.js","fishing.js","memory-game.js","gomoku.js","linkup.js","match3.js","arcade.js","mood-diary.js","sfx.js","fullscreen.js","data-backup.js","feature-data.js","cjian.js","feature-hub.js","settings-help.js","onboarding.js","page-coach.js","card-audit.js","storage-guide.js","mobile-adapt.js"];
 (function () { try {
 (function () {
 try { window.__jsErrors = window.__jsErrors || []; } catch (e0) {}
@@ -22529,7 +22211,6 @@ window.__mochiBootRetry = function () { try { location.reload(); } catch (e) {} 
 <script defer src="js/gomoku.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('gomoku.js')"></script>
 <script defer src="js/linkup.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('linkup.js')"></script>
 <script defer src="js/match3.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('match3.js')"></script>
-<script defer src="js/auction.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('auction.js')"></script>
 <script defer src="js/arcade.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('arcade.js')"></script>
 <script defer src="js/mood-diary.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('mood-diary.js')"></script>
 <script defer src="js/sfx.js" onerror="window.__mochiExtFail=(window.__mochiExtFail||[]).concat('sfx.js')"></script>
