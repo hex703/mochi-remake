@@ -7196,15 +7196,6 @@ padding-bottom:max(var(--mochi-safe-bottom, env(safe-area-inset-bottom, 0px)), 8
 .m3-status { min-height:20px; font-size:13px; color:var(--muted); text-align:center; }
 @keyframes pairgame-blink { 50% { outline-color:transparent; } }
 @keyframes pairgame-shake { 25% { transform:translateX(-3px); } 75% { transform:translateX(3px); } }
-@keyframes auin { from { opacity:0; transform:translateY(8px) scale(.92); } to { opacity:1; transform:none; } }
-@keyframes aubump { 0% { transform:scale(1.22); } 100% { transform:scale(1); } }
-@keyframes auovin { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
-@keyframes auhammer { 0% { transform:scale(2.1) rotate(-8deg); opacity:0; } 55% { transform:scale(.9) rotate(2deg); opacity:1; } 78% { transform:scale(1.1); } 100% { transform:scale(1); } }
-@keyframes augrab { 0%,100% { transform:translateX(0); } 20% { transform:translateX(-9px) rotate(-7deg); } 45% { transform:translateX(8px) rotate(6deg); } 70% { transform:translateX(-5px) rotate(-4deg); } }
-@keyframes aupass { 0% { transform:none; opacity:1; filter:none; } 100% { transform:translateY(6px) scale(.86); opacity:.55; filter:grayscale(.9); } }
-@media (prefers-reduced-motion: reduce) {
-.au-item.au-in > *, .au-bid, #au-overlay:not([hidden]) > *, .au-ov-win .au-ov-ico,
-}
 select.mochi-custom-select-native { display:none; }
 .mochi-custom-select { position:relative; display:inline-block; vertical-align:middle; }
 .mochi-custom-select-trig {
@@ -7231,11 +7222,6 @@ background:transparent; border:none; border-radius:8px; color:var(--ink); cursor
 }
 .mochi-cs-opt.on { background:var(--btn-bg); color:var(--btn-ink); font-weight:600; }
 .mochi-cs-group { padding:8px 12px 4px; font-size:11px; color:var(--muted); font-weight:700; }
-#au-overlay.au-ov-fs {
-position:fixed; inset:0; z-index:1325; border-radius:0;
-padding:max(env(safe-area-inset-top, 0px), 22px) 18px max(env(safe-area-inset-bottom, 0px), 22px);
-}
-[data-theme="dark"] #au-wallet-hint { color:#ffb37a; }
 .msg-gift { align-self: center; width: 100%; display: flex; justify-content: center; margin: 8px 0; }
 .msg-gift-card {
 width: min(260px, 80vw); padding: 22px 18px 14px; border-radius: 20px; box-sizing: border-box;
